@@ -35,13 +35,21 @@ use Symfony\Component\Messenger\Event\WorkerMessageFailedEvent;
 use Symfony\Component\Messenger\Event\WorkerMessageHandledEvent;
 use Symfony\Component\Messenger\Event\WorkerMessageReceivedEvent;
 use Symfony\Component\Messenger\Stamp\BusNameStamp;
+use Symfony\Contracts\Service\ResetInterface;
 
-class MessageEventSubscriber implements EventSubscriberInterface
+class MessageEventSubscriber implements EventSubscriberInterface, ResetInterface
 {
     use TracerAwareTrait;
 
     private bool $createSubSpan = true;
     private ScopeInterface|null $consumptionScope = null;
+
+    /**
+     * The producer spans being stamped, innermost last (a nested dispatch pushes its own); false where there was nothing to start.
+     *
+     * @var list<array{SpanInterface, ScopeInterface}|false>
+     */
+    private array $sendScopes = [];
 
     /**
      * @var \SplObjectStorage<SpanInterface, ScopeInterface>
@@ -51,7 +59,7 @@ class MessageEventSubscriber implements EventSubscriberInterface
     public static function getSubscribedEvents(): array
     {
         return [
-            SendMessageToTransportsEvent::class => [['onSend', 512]],
+            SendMessageToTransportsEvent::class => [['onSend', 512], ['onSent', -512]],
             WorkerMessageReceivedEvent::class => [['onConsume', 512]], // before all SF listeners
             WorkerMessageHandledEvent::class => [['onHandled', -512]],
             WorkerMessageFailedEvent::class => [['onHandled', -512]],
@@ -70,10 +78,95 @@ class MessageEventSubscriber implements EventSubscriberInterface
 
     public function onSend(SendMessageToTransportsEvent $event): void
     {
+        // The producer span is the active one when the message is stamped, so the consumer's link points at the publish.
+        $this->startSendSpans($event);
+
         $event->setEnvelope($event->getEnvelope()
             ->with(new TraceContextStamp())
             ->with(new SentAtStamp())
         );
+    }
+
+    public function onSent(SendMessageToTransportsEvent $event): void
+    {
+        // The last span started is the first to end, whatever was dispatched in between.
+        $this->endLastSendSpan();
+    }
+
+    /**
+     * Spans left open (a listener between the two events threw) must not outlive the message: the worker resets its services after each.
+     */
+    public function reset(): void
+    {
+        while ([] !== $this->sendScopes) {
+            $this->endLastSendSpan();
+        }
+    }
+
+    private function endLastSendSpan(): void
+    {
+        $open = array_pop($this->sendScopes);
+
+        if (\is_array($open)) {
+            [$span, $scope] = $open;
+            $scope->detach();
+            $span->end();
+        }
+    }
+
+    /**
+     * One producer span for the message (OpenTelemetry messaging conventions: kind PRODUCER, operation `send`, the destination named by
+     * `messaging.destination.name`), active when the message is stamped so the context it carries is the publish's. A message routed to
+     * several transports names the first as its destination and lists all in `messenger.transports`. It marks the moment of the send (the
+     * event is dispatched before the senders run): its duration is not the broker's.
+     */
+    private function startSendSpans(SendMessageToTransportsEvent $event): void
+    {
+        $envelope = $event->getEnvelope();
+        $senders = $event->getSenders();
+
+        // The event is also dispatched when nothing is routed to a transport.
+        if ([] === $senders) {
+            $this->sendScopes[] = false;
+
+            return;
+        }
+
+        $aliases = array_values(array_filter(array_keys($senders), 'is_string'));
+        $attributes = [
+            'messaging.operation.name' => 'send',
+            'messaging.operation.type' => 'send',
+            'messenger.message' => \get_class($envelope->getMessage()),
+        ];
+
+        if ([] !== $aliases) {
+            $attributes['messaging.destination.name'] = $aliases[0];
+        }
+        if (\count($aliases) > 1) {
+            $attributes['messenger.transports'] = $aliases;
+        }
+        if (null !== $system = $this->getSystem(reset($senders))) {
+            $attributes['messaging.system.name'] = $system;
+        }
+
+        $span = $this->getTracer()
+            ->spanBuilder($this->operationNameResolver->getOperationName($envelope, 'send'))
+            ->setSpanKind(SpanKind::KIND_PRODUCER)
+            ->setAttributes($attributes)
+            ->startSpan();
+
+        $this->sendScopes[] = [$span, $span->activate()];
+    }
+
+    private function getSystem(object $sender): string|null
+    {
+        return match (true) {
+            $sender instanceof \Symfony\Component\Messenger\Bridge\Redis\Transport\RedisTransport, // @phpstan-ignore-line
+            $sender instanceof \Symfony\Component\Messenger\Bridge\Redis\Transport\RedisSender => 'redis', // @phpstan-ignore-line
+            $sender instanceof \Symfony\Component\Messenger\Bridge\Amqp\Transport\AmqpTransport, // @phpstan-ignore-line
+            $sender instanceof \Symfony\Component\Messenger\Bridge\Amqp\Transport\AmqpSender => 'rabbitmq', // @phpstan-ignore-line
+            default => null,
+        };
     }
 
     public function onConsume(WorkerMessageReceivedEvent $event): void
@@ -83,6 +176,13 @@ class MessageEventSubscriber implements EventSubscriberInterface
         $event->addStamps(new ConsumedAtStamp());
 
         $attributes = array_merge($this->getAttributes($event->getEnvelope()), [
+            // OpenTelemetry's names...
+            'messaging.operation.name' => 'process',
+            'messaging.operation.type' => 'process',
+            'messaging.client.id' => gethostname(),
+            'messaging.destination.name' => $event->getReceiverName(),
+            // ...and the ones they replace (semantic conventions 1.24 to 1.26), still emitted for one release so existing queries and
+            // dashboards keep working. @deprecated since 3.2, to be removed in 3.3.
             'messaging.operation' => 'process',
             'messaging.consumer_id' => gethostname(),
             'messaging.destination' => $event->getReceiverName(),
@@ -127,6 +227,7 @@ class MessageEventSubscriber implements EventSubscriberInterface
 
         if ($event instanceof WorkerMessageFailedEvent) {
             $span->recordException($event->getThrowable());
+            $span->setAttribute('error.type', \get_class($event->getThrowable()));
             $span->setStatus(StatusCode::STATUS_ERROR);
         }
 
@@ -165,7 +266,7 @@ class MessageEventSubscriber implements EventSubscriberInterface
      * @return array<non-empty-string,non-empty-string>|array{
      *           'messenger.message':class-string,
      *           'messenger.bus'?:string,
-     *           'messaging.destination_kind':'queue'|'topic',
+     *           'messaging.destination.name'?:string,
      *           'messaging.system.name'?:'rabbitmq'|'redis',
      *           'messaging.system'?:'rabbitmq'|'redis',
      *           'messaging.protocol'?:'AMQP',
