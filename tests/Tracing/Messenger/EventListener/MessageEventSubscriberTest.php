@@ -111,7 +111,7 @@ class MessageEventSubscriberTest extends TestCase
         $this->assertStringContainsString($span->getContext()->getSpanId(), $stamp->getTraceParent());
     }
 
-    public function testAConsumedMessageUsesOpenTelemetrysNamesAndTheOnesTheyReplace(): void
+    public function testAConsumedMessageUsesOpenTelemetrysNames(): void
     {
         $envelope = (new Envelope(new \stdClass()))->with(new ReceivedStamp('async'));
         $event = new WorkerMessageReceivedEvent($envelope, 'async');
@@ -121,11 +121,13 @@ class MessageEventSubscriberTest extends TestCase
 
         $span = $this->exporter->getSpans()[0];
         $this->assertSame(SpanKind::KIND_CONSUMER, $span->getKind());
-        foreach (['messaging.operation.name', 'messaging.operation.type', 'messaging.operation'] as $key) {
+        foreach (['messaging.operation.name', 'messaging.operation.type'] as $key) {
             $this->assertSame('process', $span->getAttributes()->get($key), $key);
         }
         $this->assertSame('async', $span->getAttributes()->get('messaging.destination.name'));
-        $this->assertSame('async', $span->getAttributes()->get('messaging.destination'), 'deprecated, still emitted');
+        foreach (['messaging.operation', 'messaging.consumer_id', 'messaging.destination', 'messaging.system'] as $old) {
+            $this->assertNull($span->getAttributes()->get($old), "$old is gone");
+        }
         $this->assertNull($span->getAttributes()->get('error.type'));
     }
 

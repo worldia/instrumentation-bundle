@@ -24,13 +24,6 @@ class MessageAttributeProvider implements MessageAttributeProviderInterface
      */
     private const MESSAGING_SYSTEM_NAME = 'messaging.system.name';
 
-    /**
-     * @deprecated since 3.1, to be removed in 3.2: semantic conventions 1.45 renamed `messaging.system` to
-     *             `messaging.system.name`. Both are emitted for one release so existing queries and dashboards
-     *             keep working; move them to `messaging.system.name`.
-     */
-    private const MESSAGING_SYSTEM = 'messaging.system';
-
     public function getAttributes(Envelope $envelope): array
     {
         $attributes = [
@@ -44,7 +37,6 @@ class MessageAttributeProvider implements MessageAttributeProviderInterface
         };
         if (null !== $system) {
             $attributes[self::MESSAGING_SYSTEM_NAME] = $system;
-            $attributes[self::MESSAGING_SYSTEM] = $system;
         }
 
         /** @var TransportMessageIdStamp|null $stamp */

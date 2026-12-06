@@ -11,5 +11,15 @@ The producer span marks the moment of the send: Messenger dispatches its event b
 broker's, and a transport failure is not recorded on it. It is the one active when the message is stamped, so the trace context a message carries is the publish's, and the
 consumer (a link by default, see [link strategy](link-strategy-for-message.md)) continues from it.
 
-`messaging.destination`, `messaging.operation` and `messaging.consumer_id`, which these names replace, are still emitted on the consumer
-span for one release, as `messaging.system` is next to `messaging.system.name`. Move queries and dashboards to the new names.
+## Breaking: renamed attributes are gone
+
+The attributes OpenTelemetry's conventions renamed are no longer emitted. Move queries, dashboards and alerts to the new names:
+
+| Gone | Use |
+| --- | --- |
+| `messaging.system` | `messaging.system.name` |
+| `messaging.operation` | `messaging.operation.name` (and `messaging.operation.type`) |
+| `messaging.destination` | `messaging.destination.name` |
+| `messaging.consumer_id` | `messaging.client.id` |
+
+Each dispatched message also has a `send` span now, and the trace context it carries is that span's, not the request's.

@@ -176,16 +176,10 @@ class MessageEventSubscriber implements EventSubscriberInterface, ResetInterface
         $event->addStamps(new ConsumedAtStamp());
 
         $attributes = array_merge($this->getAttributes($event->getEnvelope()), [
-            // OpenTelemetry's names...
             'messaging.operation.name' => 'process',
             'messaging.operation.type' => 'process',
             'messaging.client.id' => gethostname(),
             'messaging.destination.name' => $event->getReceiverName(),
-            // ...and the ones they replace (semantic conventions 1.24 to 1.26), still emitted for one release so existing queries and
-            // dashboards keep working. @deprecated since 3.2, to be removed in 3.3.
-            'messaging.operation' => 'process',
-            'messaging.consumer_id' => gethostname(),
-            'messaging.destination' => $event->getReceiverName(),
         ]);
 
         if ($this->createSubSpan) {
@@ -268,7 +262,6 @@ class MessageEventSubscriber implements EventSubscriberInterface, ResetInterface
      *           'messenger.bus'?:string,
      *           'messaging.destination.name'?:string,
      *           'messaging.system.name'?:'rabbitmq'|'redis',
-     *           'messaging.system'?:'rabbitmq'|'redis',
      *           'messaging.protocol'?:'AMQP',
      *           'messaging.message.id'?:string
      *         }
