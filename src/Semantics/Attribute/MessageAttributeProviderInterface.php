@@ -18,7 +18,6 @@ interface MessageAttributeProviderInterface
      *           'messenger.message':class-string,
      *           'messenger.bus'?:string,
      *           'messaging.system.name'?:'rabbitmq'|'redis',
-     *           'messaging.system'?:'rabbitmq'|'redis',
      *           'messaging.message.id'?:string
      *         }
      */
