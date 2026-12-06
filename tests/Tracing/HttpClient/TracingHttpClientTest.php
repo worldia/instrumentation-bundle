@@ -44,8 +44,14 @@ class TracingHttpClientTest extends TestCase
         $client->request('GET', 'https://login:s3cret@api.example.com/search', ['query' => ['key' => '12345-abc', 'q' => 'kyoto']])->getContent();
 
         // Set once the response starts, from the URL as sent (its query options merged in): the userinfo redaction
-        // used to be lost there, and the query was never redacted.
-        $this->assertSame('https://REDACTED:REDACTED@api.example.com/search?key=REDACTED&q=kyoto', $this->urlFull());
+        // used to be lost there, and the query was never redacted. Recent Symfony versions move the userinfo into an
+        // Authorization header before the response reports its URL, so the userinfo is either redacted or already gone:
+        // what must hold is that no credential survives, and the query is redacted and merged.
+        $url = $this->urlFull();
+        $this->assertStringNotContainsString('s3cret', $url);
+        $this->assertStringNotContainsString('login', $url);
+        $this->assertStringNotContainsString('12345-abc', $url);
+        $this->assertMatchesRegularExpression('~^https://(REDACTED:REDACTED@)?api\.example\.com/search\?key=REDACTED&q=kyoto$~', $url);
     }
 
     public function testARequestRedactsItsOwnParametersToo(): void
