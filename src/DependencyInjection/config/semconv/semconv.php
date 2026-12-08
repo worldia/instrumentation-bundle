@@ -70,6 +70,7 @@ return static function (ContainerConfigurator $container) {
             param('tracing.request.attributes.server_name'),
             param('tracing.request.attributes.request_headers'),
             service(UrlSanitizer::class),
+            service(RoutePathResolverInterface::class),
         ])
         ->set(ServerResponseAttributeProviderInterface::class, ServerResponseAttributeProvider::class)
         ->set(MessageAttributeProviderInterface::class, MessageAttributeProvider::class)

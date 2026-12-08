@@ -193,6 +193,10 @@ per request would be one OTLP call per request: the meter provider is flushed on
 then at most once per `metrics.request.flush_interval` seconds (requires `metrics.request.enabled`).
 An idle worker keeps its last metrics until its next request or its shutdown.
 
+A server span carries `http.route` as the conventions define it, the matched route's template (`/trips/{id}`, from the route path resolver), and
+Symfony's name for the route as `symfony.route.name`. A backend that names a transaction after `http.route` (Sentry) reads the template: an
+unmatched request, or a route whose template is unknown, has none.
+
 Span processors: the services tagged `instrumentation.span_processor` (`OpenTelemetry\SDK\Trace\SpanProcessorInterface`) run before the
 exporting one, so an application can set, when a span starts, an attribute a backend reads (its own name for an operation, say).
 
