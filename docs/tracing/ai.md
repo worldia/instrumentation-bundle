@@ -53,3 +53,23 @@ A captured call has, as JSON in the conventions' message format:
 An image, an audio or a document is named (`{"type":"blob","modality":"image"}`), never put in. A text longer than `max_length` is cut
 (`...`), as is a tool call's arguments; a conversation too long for an attribute (64 KB) loses its oldest messages. A stream is not read
 (it would be consumed): it is named like a binary.
+
+## Agents and tools
+
+An `ai.agent` service is wrapped in an `invoke_agent {name}` span and its `ai.toolbox` in an `execute_tool {name}` span for each tool call
+(`gen_ai.tool.name`, `gen_ai.tool.call.id`). Where the content is captured, a tool's arguments and its result are on its span
+(`gen_ai.tool.call.arguments`, `gen_ai.tool.call.result`; `exclude` leaves them out with `tool_arguments` and `tool_results`). The work is
+bounded whatever a tool returns: a text is cut at `max_length`, a list or map keeps its first 50 entries, nesting stops at 6 levels, and an
+object is its class (its properties are not read, a `JsonSerializable` is not called). An exception of a tool keeps its message and trace off
+the span unless the content is captured (they can hold the call's arguments).
+
+Code that runs an agent loop itself (a runner that builds its toolbox for each run, which the decorations cannot reach) uses the `GenAiSpans`
+service for the same spans: `startAgent($name)` around the run, `startTool($name, $callId, $arguments, parent: $span)` and `endTool($span,
+$result, $error)` around each call. The caller adds its own attributes to the span it gets and activates the agent's span around the run to
+nest what it does under it.
+
+## The input tokens
+
+`gen_ai.usage.input_tokens` (and the `gen_ai.client.token.usage` metric) counts all the input, the cached tokens too, as the conventions say.
+A provider that reports its prompt cache apart (Anthropic) has the tokens read from the cache and written to it added to its prompt tokens;
+one that counts them in the prompt (Gemini) is left as it is.

@@ -9,6 +9,7 @@ declare(strict_types=1);
 
 namespace Instrumentation\Metrics\AI\Platform;
 
+use Instrumentation\Tracing\AI\Platform\InputTokens;
 use OpenTelemetry\API\Metrics\MeterProviderInterface;
 use OpenTelemetry\SemConv\TraceAttributes;
 use OpenTelemetry\SemConv\TraceAttributeValues;
@@ -33,8 +34,9 @@ final class AiMetricRecorder
             ->getMeter('instrumentation')
             ->createHistogram('gen_ai.client.token.usage', '{token}', 'Number of tokens used by the model');
 
-        if (null !== $tokenUsage->getPromptTokens()) {
-            $histogram->record($tokenUsage->getPromptTokens(), $this->attributes($model) + [
+        $input = InputTokens::of($tokenUsage);
+        if (null !== $input) {
+            $histogram->record($input, $this->attributes($model) + [
                 TraceAttributes::GEN_AI_TOKEN_TYPE => TraceAttributeValues::GEN_AI_TOKEN_TYPE_INPUT,
             ]);
         }

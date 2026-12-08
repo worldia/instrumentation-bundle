@@ -46,6 +46,10 @@ final class ContentRecorder
     public const CAPTURE_ON_DEMAND = 'on_demand';
     public const CAPTURE_ALWAYS = 'always';
 
+    /** What a tool's arguments or result keep when they are encoded: this many levels, this many entries of a list or map. */
+    private const MAX_DEPTH = 6;
+    private const MAX_ENTRIES = 50;
+
     /** The most an attribute holds, in bytes: the oldest messages of a longer conversation are left out. */
     private const MAX_BYTES = 65536;
 
@@ -111,6 +115,77 @@ final class ContentRecorder
         $messages = $this->outputMessages($result);
 
         return [] === $messages ? [] : ['gen_ai.output.messages' => $this->encode($messages)];
+    }
+
+    /**
+     * The arguments of a tool call, `gen_ai.tool.call.arguments`: JSON, bounded (see {@see bounded()}), cut at `max_length` (then a string,
+     * not an object).
+     *
+     * @param array<array-key, mixed> $arguments
+     *
+     * @return array<non-empty-string, string>
+     */
+    public function toolArguments(array $arguments): array
+    {
+        if ($this->excludes('tool_arguments')) {
+            return [];
+        }
+
+        return ['gen_ai.tool.call.arguments' => $this->cut($this->boundedJson((object) $arguments))];
+    }
+
+    /**
+     * What a tool returned, `gen_ai.tool.call.result`: a string as it is, anything else as bounded JSON, cut at `max_length`.
+     *
+     * @return array<non-empty-string, string>
+     */
+    public function toolResult(mixed $result): array
+    {
+        if ($this->excludes('tool_results')) {
+            return [];
+        }
+
+        return ['gen_ai.tool.call.result' => $this->cut(\is_string($result) ? $result : $this->boundedJson($result))];
+    }
+
+    private function boundedJson(mixed $value): string
+    {
+        return (string) json_encode($this->bounded($value, 0), \JSON_UNESCAPED_UNICODE | \JSON_UNESCAPED_SLASHES | \JSON_INVALID_UTF8_SUBSTITUTE | \JSON_PARTIAL_OUTPUT_ON_ERROR);
+    }
+
+    /**
+     * What a value is worth putting on a span before it is encoded, so the work is bounded whatever a tool returns: a text is cut, a list or a
+     * map keeps its first entries, nesting stops at a few levels, and an object is its class (its properties are not read, and a
+     * `JsonSerializable` is not called: either could reach the database).
+     */
+    private function bounded(mixed $value, int $depth): mixed
+    {
+        return match (true) {
+            \is_string($value) => $this->cut($value),
+            \is_scalar($value) || null === $value => $value,
+            \is_array($value) => $depth >= self::MAX_DEPTH ? '[...]' : $this->boundedEntries($value, $depth),
+            $value instanceof \stdClass => $depth >= self::MAX_DEPTH ? '[...]' : (object) $this->boundedEntries((array) $value, $depth),
+            default => '['.get_debug_type($value).']',
+        };
+    }
+
+    /**
+     * @param array<array-key, mixed> $entries
+     *
+     * @return array<array-key, mixed>
+     */
+    private function boundedEntries(array $entries, int $depth): array
+    {
+        $kept = [];
+        foreach ($entries as $key => $entry) {
+            if (\count($kept) >= self::MAX_ENTRIES) {
+                $kept['...'] = \sprintf('%d more', \count($entries) - self::MAX_ENTRIES);
+                break;
+            }
+            $kept[$key] = $this->bounded($entry, $depth + 1);
+        }
+
+        return $kept;
     }
 
     /**

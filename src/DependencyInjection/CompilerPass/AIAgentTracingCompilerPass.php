@@ -15,6 +15,7 @@ use Instrumentation\Semantics\OperationName\AgentOperationNameResolverInterface;
 use Instrumentation\Semantics\OperationName\ToolOperationNameResolverInterface;
 use Instrumentation\Tracing\AI\Agent\Legacy\TracingAgent as LegacyTracingAgent;
 use Instrumentation\Tracing\AI\Agent\TracingAgent;
+use Instrumentation\Tracing\AI\Platform\ContentRecorder;
 use Instrumentation\Tracing\AI\Sampling\OperationNameVoter;
 use Instrumentation\Tracing\AI\Toolbox\TracingToolbox;
 use OpenTelemetry\API\Trace\TracerProviderInterface;
@@ -67,6 +68,7 @@ final class AIAgentTracingCompilerPass implements CompilerPassInterface
                     new Reference(ToolOperationNameResolverInterface::class),
                     new Reference(ToolAttributeProviderInterface::class),
                     new Definition(OperationNameVoter::class, [$toolBlacklist]),
+                    new Reference(ContentRecorder::class, ContainerBuilder::NULL_ON_INVALID_REFERENCE),
                 ]);
 
             $container->setDefinition('instrumentation.tracing.ai.toolbox.'.$name, $definition);

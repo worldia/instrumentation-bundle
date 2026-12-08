@@ -11,6 +11,7 @@ namespace Tests\Instrumentation\Tracing\AI\Toolbox;
 
 use Instrumentation\Semantics\Attribute\ToolAttributeProvider;
 use Instrumentation\Semantics\OperationName\ToolOperationNameResolver;
+use Instrumentation\Tracing\AI\Platform\ContentRecorder;
 use Instrumentation\Tracing\AI\Sampling\OperationNameVoter;
 use Instrumentation\Tracing\AI\Toolbox\TracingToolbox;
 use OpenTelemetry\API\Trace\SpanKind;
@@ -114,11 +115,24 @@ class TracingToolboxTest extends TestCase
         $this->assertSame([], $toolbox->getTools());
     }
 
-    private function buildToolbox(ToolCall $expected, ToolResult $result): TracingToolbox
+    public function testTheArgumentsAndTheResultAreOnTheSpanWhenTheContentIsCaptured(): void
+    {
+        $toolCall = new ToolCall('call_123', 'get_weather', ['city' => 'Paris']);
+        $this->buildToolbox($toolCall, new ToolResult($toolCall, 'sunny'), new ContentRecorder(ContentRecorder::CAPTURE_ALWAYS))->execute($toolCall);
+
+        $this->assertSame('{"city":"Paris"}', $this->spans[0]->getAttributes()->get('gen_ai.tool.call.arguments'));
+        $this->assertSame('sunny', $this->spans[0]->getAttributes()->get('gen_ai.tool.call.result'));
+
+        $this->spans->exchangeArray([]);
+        $this->buildToolbox($toolCall, new ToolResult($toolCall, 'sunny'))->execute($toolCall);
+        $this->assertNull($this->spans[0]->getAttributes()->get('gen_ai.tool.call.arguments'));
+    }
+
+    private function buildToolbox(ToolCall $expected, ToolResult $result, ContentRecorder|null $content = null): TracingToolbox
     {
         $inner = $this->createMock(ToolboxInterface::class);
         $inner->expects($this->once())->method('execute')->with($expected)->willReturn($result);
 
-        return new TracingToolbox($inner, $this->tracerProvider, new ToolOperationNameResolver(), new ToolAttributeProvider(), new OperationNameVoter([]));
+        return new TracingToolbox($inner, $this->tracerProvider, new ToolOperationNameResolver(), new ToolAttributeProvider(), new OperationNameVoter([]), $content);
     }
 }

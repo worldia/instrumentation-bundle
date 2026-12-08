@@ -257,6 +257,7 @@ class TracingPlatformTest extends TestCase
 
         $attributes = $this->spans[0]->getAttributes()->toArray();
         $this->assertSame('claude-haiku-5-5-20261201', $attributes['gen_ai.response.model']);
+        $this->assertSame(19, $attributes['gen_ai.usage.input_tokens'], 'the prompt and its cache, as the conventions count the input');
         $this->assertSame(2, $attributes['gen_ai.usage.cache_read.input_tokens']);
         $this->assertSame(7, $attributes['gen_ai.usage.cache_creation.input_tokens']);
         $this->assertSame(3, $attributes['gen_ai.usage.reasoning.output_tokens']);

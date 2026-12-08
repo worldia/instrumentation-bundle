@@ -36,8 +36,9 @@ final class TracingTokenUsageExtractor implements TokenUsageExtractorInterface
                 return null;
             }
 
-            if (null !== $tokenUsage->getPromptTokens()) {
-                $this->span->setAttribute(TraceAttributes::GEN_AI_USAGE_INPUT_TOKENS, $tokenUsage->getPromptTokens());
+            $input = InputTokens::of($tokenUsage);
+            if (null !== $input) {
+                $this->span->setAttribute(TraceAttributes::GEN_AI_USAGE_INPUT_TOKENS, $input);
             }
             if (null !== $tokenUsage->getCompletionTokens()) {
                 $this->span->setAttribute(TraceAttributes::GEN_AI_USAGE_OUTPUT_TOKENS, $tokenUsage->getCompletionTokens());

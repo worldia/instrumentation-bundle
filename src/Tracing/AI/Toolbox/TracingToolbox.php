@@ -11,6 +11,7 @@ namespace Instrumentation\Tracing\AI\Toolbox;
 
 use Instrumentation\Semantics\Attribute\ToolAttributeProviderInterface;
 use Instrumentation\Semantics\OperationName\ToolOperationNameResolverInterface;
+use Instrumentation\Tracing\AI\Platform\ContentRecorder;
 use Instrumentation\Tracing\AI\Sampling\OperationNameVoter;
 use Instrumentation\Tracing\TracerAwareTrait;
 use OpenTelemetry\API\Trace\SpanKind;
@@ -37,6 +38,7 @@ final class TracingToolbox implements ToolboxInterface
         private readonly ToolOperationNameResolverInterface $operationNameResolver,
         private readonly ToolAttributeProviderInterface $attributeProvider,
         private readonly OperationNameVoter $voter,
+        private readonly ContentRecorder|null $content = null,
     ) {
         $this->tracerProvider = $tracerProvider;
     }
@@ -61,9 +63,15 @@ final class TracingToolbox implements ToolboxInterface
             ->setAttributes($this->attributeProvider->getAttributes($toolCall))
             ->startSpan();
 
+        $content = true === $this->content?->capturing() ? $this->content : null;
+        foreach ($content?->toolArguments($toolCall->getArguments()) ?? [] as $attribute => $value) {
+            $span->setAttribute($attribute, $value);
+        }
+
         try {
             $result = $this->toolbox->execute($toolCall);
             $span->setStatus(StatusCode::STATUS_OK);
+            $this->recordResult($span, $content, $result);
 
             return $result;
         } catch (\Throwable $e) {
@@ -73,6 +81,18 @@ final class TracingToolbox implements ToolboxInterface
             throw $e;
         } finally {
             $span->end();
+        }
+    }
+
+    /** What the tool returned, on its span: never an error of the tool (it has run, whatever the capture does). */
+    private function recordResult(\OpenTelemetry\API\Trace\SpanInterface $span, ContentRecorder|null $content, ToolResult $result): void
+    {
+        try {
+            foreach ($content?->toolResult($result->getResult()) ?? [] as $attribute => $value) {
+                $span->setAttribute($attribute, $value);
+            }
+        } catch (\Throwable) {
+            // the result left out of the span
         }
     }
 }
