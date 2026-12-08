@@ -10,6 +10,7 @@ declare(strict_types=1);
 namespace Instrumentation\Tracing\AI\Platform;
 
 use Instrumentation\OnDemand\OnDemandTrigger;
+use Instrumentation\Tracing\Bridge\MainSpanContextInterface;
 use Symfony\AI\Platform\Message\AssistantMessage;
 use Symfony\AI\Platform\Message\Content\Audio;
 use Symfony\AI\Platform\Message\Content\ContentInterface;
@@ -59,13 +60,57 @@ final class ContentRecorder
         private readonly OnDemandTrigger|null $onDemand = null,
         /** @var list<string> what is left out: `system_instructions`, `tool_arguments`, `tool_results`, `reasoning` */
         private readonly array $exclude = [],
+        private readonly MainSpanContextInterface|null $main = null,
+        /** @var array<string, array{whitelist?: list<string>, blacklist?: list<string>}> by kind of operation (request, command, message) */
+        private readonly array $filters = [],
     ) {
     }
 
-    /** Whether the call being made has its content captured: always, or only the request an operator asked for (`instrumentation.on_demand`). */
+    /**
+     * Whether the call being made has its content captured. Never when `off`, nor when the operation being handled is blacklisted (its kind's
+     * `blacklist`, matched like `tracing.<kind>.blacklist` matches it: a request's path, a command's name, a message's class), token or not:
+     * the privacy switch wins. Else every call with `always`; with `on_demand`, the request an operator asked for (`instrumentation.on_demand`),
+     * and the operations that are whitelisted (work that holds no traveller's data, a message of a batch job: a command or a message carries
+     * no token, so the whitelist is the only way they are captured).
+     */
     public function capturing(): bool
     {
-        return self::CAPTURE_ALWAYS === $this->capture || (self::CAPTURE_ON_DEMAND === $this->capture && true === $this->onDemand?->isOn());
+        if (!\in_array($this->capture, [self::CAPTURE_ON_DEMAND, self::CAPTURE_ALWAYS], true)) {
+            return false;
+        }
+
+        $filter = $this->filters[$this->main?->getOperationKind() ?? ''] ?? [];
+        $subject = $this->main?->getOperationSubject() ?? '';
+
+        // A pattern that does not compile (the container refuses it, but a hand-built recorder may hold one) is a blacklist that matches: the
+        // privacy switch fails closed. In a whitelist it matches nothing.
+        if ($this->matches($filter['blacklist'] ?? [], $subject, true)) {
+            return false;
+        }
+
+        return self::CAPTURE_ALWAYS === $this->capture
+            || true === $this->onDemand?->isOn()
+            || $this->matches($filter['whitelist'] ?? [], $subject, false);
+    }
+
+    /**
+     * @param list<string> $patterns
+     * @param bool         $whenInvalid what a pattern that does not compile counts as
+     */
+    private function matches(array $patterns, string $subject, bool $whenInvalid): bool
+    {
+        if ('' === $subject) {
+            return false;
+        }
+
+        foreach ($patterns as $pattern) {
+            $match = @preg_match("|$pattern|", $subject);
+            if (false === $match ? $whenInvalid : 1 === $match) {
+                return true;
+            }
+        }
+
+        return false;
     }
 
     /**

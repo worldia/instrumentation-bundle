@@ -14,6 +14,7 @@ use Instrumentation\Tracing\AI\GenAiSpans;
 use Instrumentation\Tracing\AI\Platform\ContentRecorder;
 use Instrumentation\Tracing\AI\Platform\TracingPlatform;
 use Instrumentation\Tracing\AI\Toolbox\TracingToolbox;
+use Instrumentation\Tracing\Bridge\MainSpanContextInterface;
 use OpenTelemetry\API\Trace\TracerProviderInterface;
 use Symfony\AI\Agent\Execution\Execution;
 use Symfony\Component\DependencyInjection\Loader\Configurator\ContainerConfigurator;
@@ -24,7 +25,14 @@ use function Symfony\Component\DependencyInjection\Loader\Configurator\service;
 return static function (ContainerConfigurator $container) {
     $container->services()
         ->set(ContentRecorder::class)
-        ->args([param('tracing.ai.content.capture'), param('tracing.ai.content.max_length'), service(OnDemandTrigger::class)->nullOnInvalid(), param('tracing.ai.content.exclude')])
+        ->args([
+            param('tracing.ai.content.capture'),
+            param('tracing.ai.content.max_length'),
+            service(OnDemandTrigger::class)->nullOnInvalid(),
+            param('tracing.ai.content.exclude'),
+            service(MainSpanContextInterface::class)->nullOnInvalid(),
+            param('tracing.ai.content.filters'),
+        ])
         // The agent and tool spans for code that runs an agent loop itself.
         ->set(GenAiSpans::class)
         ->args([service(TracerProviderInterface::class), service(ContentRecorder::class)->nullOnInvalid()])

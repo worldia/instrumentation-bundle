@@ -35,10 +35,35 @@ instrumentation:
         capture: off       # off | on_demand | always
         max_length: 4000   # characters of a text kept
         exclude: []        # system_instructions | tool_arguments | tool_results | reasoning
+        request:           # the same two lists for request, command and message
+          whitelist: []    # regex, captured with on_demand without the token
+          blacklist: []    # regex, never captured
+        command: { whitelist: [], blacklist: [] }
+        message: { whitelist: [], blacklist: [] }
 ```
 
 - `on_demand`: only the request that carries the on-demand token (`instrumentation.on_demand`) has its calls captured, and no other.
 - `always`: every call.
+
+### Choosing what is captured: `request`, `command`, `message`
+
+Each kind of operation has a `whitelist` and a `blacklist` of regular expressions, matched like the `blacklist` of `tracing.request`,
+`tracing.command` and `tracing.message` match: a **request** by its path (`/api/trips`), a **command** by its name (`app:reference:enrich`),
+a **message** by the class of the message (`App\Reference\EnrichMessage`).
+
+| `capture` | a call is captured when |
+| --- | --- |
+| `off` | never, whatever the lists say |
+| `on_demand` | the request carries the on-demand token, **or** the operation is whitelisted; **never** when it is blacklisted |
+| `always` | always, **except** when the operation is blacklisted |
+
+- The `blacklist` wins over everything, the token included: it is the privacy switch (an operator who asks for a trace does not read the
+  payments' prompts), unlike the sampling `blacklist`s, which an `x-trace` header overrides.
+- A command or a message carries no token, so with `on_demand` the whitelist is the only way they are captured, e.g. the messages of a batch job
+  over reference data (`'^App\\Reference\\'`), while the traveller's own requests stay on demand.
+- A call made outside a request, a command or a message (no operation) is never matched by a list.
+- A pattern is used between `|` delimiters, as the other `blacklist`s of the bundle use it: no `|` alternation (list two patterns), a backslash of a class name is `\\` in a single-quoted YAML string (`'^App\\Reference\\'`), the parentheses balance. **A pattern that does not compile is refused when the container is built**, never ignored: a blacklist that silently matched nothing would capture what it was meant to hide (and a recorder built by hand treats such a blacklist as matching everything of its kind).
+- The subject is known from the start of the operation: a request by its path as soon as it is received (routed or not), a command by its name (`unknown-command` without one), a message by its class when the worker receives it. A sub-request does not change it.
 
 A captured call has, as JSON in the conventions' message format:
 

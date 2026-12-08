@@ -31,6 +31,7 @@ class MessageEventSubscriberTest extends TestCase
 {
     private InMemoryExporter $exporter;
     private MessageEventSubscriber $subscriber;
+    private MainSpanContext $main;
 
     protected function setUp(): void
     {
@@ -39,7 +40,7 @@ class MessageEventSubscriberTest extends TestCase
 
         $this->subscriber = new MessageEventSubscriber(
             $provider,
-            new MainSpanContext(),
+            $this->main = new MainSpanContext(),
             new MessageOperationNameResolver(),
             new MessageAttributeProvider(),
             false,
@@ -161,6 +162,20 @@ class MessageEventSubscriberTest extends TestCase
 
         $span = $this->exporter->getSpans()[0];
         $this->assertStringContainsString($span->getContext()->getSpanId(), $stamp->getTraceParent());
+    }
+
+    public function testAConsumedMessageIsKnownByItsClassToTheContentFilters(): void
+    {
+        $envelope = (new Envelope(new \ArrayObject()))->with(new ReceivedStamp('async'));
+
+        $this->subscriber->onConsume(new WorkerMessageReceivedEvent($envelope, 'async'));
+        $this->subscriber->onHandled(new \Symfony\Component\Messenger\Event\WorkerMessageHandledEvent($envelope, 'async')); // ends the span and its scope
+
+        $this->assertSame('message', $this->main->getOperationKind());
+        $this->assertSame(\ArrayObject::class, $this->main->getOperationSubject(), 'what tracing.message.blacklist matches');
+
+        $this->main->reset();
+        $this->assertNull($this->main->getOperationSubject(), 'a worker does not carry it into the next message');
     }
 
     public function testAConsumedMessageUsesOpenTelemetrysNames(): void

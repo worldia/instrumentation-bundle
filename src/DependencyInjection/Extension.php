@@ -18,6 +18,7 @@ use Instrumentation\Profiling\Label\ProfileLabelProviderInterface;
 use Instrumentation\Semantics\Url\UrlSanitizer;
 use Instrumentation\Tracing\AI\Agent\TracingAgent;
 use Instrumentation\Tracing\AI\Platform\TracingPlatform;
+use Instrumentation\Tracing\Bridge\MainSpanContextInterface;
 use Instrumentation\Tracing\Bridge\TraceUrlGenerator;
 use Instrumentation\Tracing\Bridge\TraceUrlGeneratorInterface;
 use Instrumentation\Tracing\Request\EventListener\AddUserEventSubscriber;
@@ -170,6 +171,11 @@ class Extension extends BaseExtension implements CompilerPassInterface, PrependE
         $container->setParameter('tracing.ai.platform.blacklist', $config['ai']['platform']['blacklist']);
         $container->setParameter('tracing.ai.content.capture', $config['ai']['content']['capture']);
         $container->setParameter('tracing.ai.content.exclude', $config['ai']['content']['exclude']);
+        $container->setParameter('tracing.ai.content.filters', [
+            MainSpanContextInterface::KIND_REQUEST => $config['ai']['content']['request'],
+            MainSpanContextInterface::KIND_COMMAND => $config['ai']['content']['command'],
+            MainSpanContextInterface::KIND_MESSAGE => $config['ai']['content']['message'],
+        ]);
         $container->setParameter('tracing.ai.content.max_length', $config['ai']['content']['max_length']);
         $container->setParameter('tracing.ai.agent.blacklist', $config['ai']['agent']['blacklist']);
         $container->setParameter('tracing.ai.tool.blacklist', $config['ai']['tool']['blacklist']);

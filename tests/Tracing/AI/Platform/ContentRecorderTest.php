@@ -9,7 +9,9 @@ declare(strict_types=1);
 
 namespace Tests\Instrumentation\Tracing\AI\Platform;
 
+use Instrumentation\OnDemand\OnDemandTrigger;
 use Instrumentation\Tracing\AI\Platform\ContentRecorder;
+use Instrumentation\Tracing\Bridge\MainSpanContext;
 use PHPUnit\Framework\TestCase;
 use Symfony\AI\Platform\Message\Content\ImageUrl;
 use Symfony\AI\Platform\Message\Content\Text;
@@ -21,6 +23,9 @@ use Symfony\AI\Platform\Result\ObjectResult;
 use Symfony\AI\Platform\Result\TextResult;
 use Symfony\AI\Platform\Result\ToolCall;
 use Symfony\AI\Platform\Result\ToolCallResult;
+use Symfony\Component\HttpFoundation\Request;
+use Symfony\Component\HttpKernel\Event\RequestEvent;
+use Symfony\Component\HttpKernel\HttpKernelInterface;
 
 final class ContentRecorderTest extends TestCase
 {
@@ -29,6 +34,90 @@ final class ContentRecorderTest extends TestCase
         $this->assertFalse((new ContentRecorder())->capturing());
         $this->assertFalse((new ContentRecorder(ContentRecorder::CAPTURE_ON_DEMAND))->capturing(), 'on demand with no trigger');
         $this->assertTrue((new ContentRecorder(ContentRecorder::CAPTURE_ALWAYS))->capturing());
+    }
+
+    /** @param array<string, list<string>> $filter `whitelist` and `blacklist` of the kind */
+    private function recorder(string $capture, string|null $kind, string|null $subject, array $filter = [], OnDemandTrigger|null $trigger = null): ContentRecorder
+    {
+        $main = new MainSpanContext();
+        if (null !== $kind) {
+            $main->setOperationSubject($kind, $subject);
+        }
+
+        return new ContentRecorder($capture, 4000, $trigger, [], $main, null === $kind ? [] : [$kind => $filter]);
+    }
+
+    private function tokenTrigger(): OnDemandTrigger
+    {
+        $trigger = new OnDemandTrigger('s3cret', 'X-Trace-Token');
+        $trigger->onRequest(new RequestEvent($this->createStub(HttpKernelInterface::class), Request::create('/', 'GET', [], [], [], ['HTTP_X_TRACE_TOKEN' => 's3cret']), HttpKernelInterface::MAIN_REQUEST));
+
+        return $trigger;
+    }
+
+    public function testAWhitelistedMessageIsCapturedOnDemandWithoutAToken(): void
+    {
+        $filter = ['whitelist' => ['^Platform\\\\ReferenceData\\\\']];
+
+        $this->assertTrue($this->recorder('on_demand', 'message', 'Platform\\ReferenceData\\Domain\\Message\\GenerateKeySellingPointsMessage', $filter)->capturing());
+        $this->assertFalse($this->recorder('on_demand', 'message', 'Platform\\Planning\\TripMessage', $filter)->capturing(), 'another message stays on demand');
+        $this->assertFalse($this->recorder('on_demand', 'message', null, $filter)->capturing(), 'no subject, nothing to match');
+        $this->assertFalse($this->recorder('on_demand', null, null, $filter)->capturing(), 'no operation');
+    }
+
+    public function testEachKindHasItsOwnFiltersMatchedOnItsOwnSubject(): void
+    {
+        $whitelist = ['whitelist' => ['^/internal/']];
+        $recorder = new ContentRecorder('on_demand', 4000, null, [], $this->mainFor('request', '/internal/jobs'), ['request' => $whitelist]);
+        $this->assertTrue($recorder->capturing(), 'a request, by its path');
+
+        $recorder = new ContentRecorder('on_demand', 4000, null, [], $this->mainFor('command', '/internal/jobs'), ['request' => $whitelist]);
+        $this->assertFalse($recorder->capturing(), 'the request filter does not apply to a command');
+
+        $recorder = new ContentRecorder('on_demand', 4000, null, [], $this->mainFor('command', 'app:reference:enrich'), ['command' => ['whitelist' => ['^app:reference:']]]);
+        $this->assertTrue($recorder->capturing(), 'a command, by its name');
+    }
+
+    private function mainFor(string $kind, string $subject): MainSpanContext
+    {
+        $main = new MainSpanContext();
+        $main->setOperationSubject($kind, $subject);
+
+        return $main;
+    }
+
+    public function testTheOnDemandTokenCapturesARequestNoWhitelistNames(): void
+    {
+        $this->assertTrue($this->recorder('on_demand', 'request', '/api/planning', ['whitelist' => ['^/internal/']], $this->tokenTrigger())->capturing());
+    }
+
+    public function testABlacklistedOperationIsNeverCapturedNotEvenWithTheToken(): void
+    {
+        $filter = ['blacklist' => ['^/api/payments']];
+
+        $this->assertFalse($this->recorder('always', 'request', '/api/payments/charge', $filter)->capturing());
+        $this->assertTrue($this->recorder('always', 'request', '/api/planning', $filter)->capturing());
+        $this->assertFalse($this->recorder('on_demand', 'request', '/api/payments/charge', $filter, $this->tokenTrigger())->capturing(), 'the privacy switch wins over the operator');
+        $this->assertFalse($this->recorder('on_demand', 'request', '/api/payments/charge', ['whitelist' => ['^/api/'], 'blacklist' => ['^/api/payments']])->capturing(), 'and over the whitelist');
+    }
+
+    public function testABlacklistPatternThatDoesNotCompileFailsClosed(): void
+    {
+        // `|` is the delimiter: this pattern is invalid. The container refuses it; a recorder built by hand must not capture what it was told to hide.
+        $filter = ['blacklist' => ['^/api/(payments|billing)']];
+
+        $this->assertFalse($this->recorder('always', 'request', '/api/payments/charge', $filter)->capturing());
+        $this->assertFalse($this->recorder('always', 'request', '/api/anything', $filter)->capturing(), 'an invalid blacklist hides the whole kind');
+    }
+
+    public function testAWhitelistPatternThatDoesNotCompileMatchesNothing(): void
+    {
+        $this->assertFalse($this->recorder('on_demand', 'message', 'App\\Message', ['whitelist' => ['^App\\(Message|Other)']])->capturing());
+    }
+
+    public function testOffCapturesNothingWhateverTheFiltersSay(): void
+    {
+        $this->assertFalse($this->recorder('off', 'message', 'App\\Message', ['whitelist' => ['.*']], $this->tokenTrigger())->capturing());
     }
 
     public function testAConversationIsInTheConventionsMessageFormat(): void

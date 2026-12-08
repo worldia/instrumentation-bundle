@@ -50,6 +50,9 @@ class CommandEventSubscriber implements EventSubscriberInterface
 
     public function onCommand(ConsoleCommandEvent $event): void
     {
+        // What `tracing.command.blacklist` matches (`unknown-command` for a command with no name), known before anything else decides.
+        $this->mainSpanContext->setOperationSubject(MainSpanContextInterface::KIND_COMMAND, $event->getCommand()?->getName() ?: 'unknown-command');
+
         // cache:clear is not traceable because it doesn't dispatch the console.terminate event.
         // @see https://github.com/symfony/symfony/issues/28701
         if ('cache:clear' === $event->getCommand()?->getName()) {
