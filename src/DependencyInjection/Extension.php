@@ -153,7 +153,7 @@ class Extension extends BaseExtension implements CompilerPassInterface, PrependE
 
         $config['doctrine']['enabled'] = $config['doctrine']['instrumentation'] || $config['doctrine']['propagation'];
 
-        foreach (['request', 'command', 'message', 'ai', 'doctrine'] as $feature) {
+        foreach (['request', 'command', 'message', 'ai', 'doctrine', 'cache'] as $feature) {
             if (!$this->isConfigEnabled($container, $config[$feature])) {
                 continue;
             }
@@ -170,6 +170,12 @@ class Extension extends BaseExtension implements CompilerPassInterface, PrependE
         $container->setParameter('tracing.ai.platform.blacklist', $config['ai']['platform']['blacklist']);
         $container->setParameter('tracing.ai.agent.blacklist', $config['ai']['agent']['blacklist']);
         $container->setParameter('tracing.ai.tool.blacklist', $config['ai']['tool']['blacklist']);
+
+        if ($this->isConfigEnabled($container, $config['cache'])) {
+            $container->setParameter('tracing.cache.pools', $config['cache']['pools']);
+            $container->setParameter('tracing.cache.min_duration_ms', $config['cache']['min_duration_ms']);
+            $container->setParameter('tracing.cache.misses_are_spans', $config['cache']['misses_are_spans']);
+        }
 
         $container->setParameter('tracing.doctrine.connections', $config['doctrine']['connections']);
         $container->setParameter('tracing.doctrine.log_queries', $config['doctrine']['log_queries']);
