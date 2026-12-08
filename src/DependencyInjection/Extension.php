@@ -168,6 +168,9 @@ class Extension extends BaseExtension implements CompilerPassInterface, PrependE
         }
 
         $container->setParameter('tracing.ai.platform.blacklist', $config['ai']['platform']['blacklist']);
+        $container->setParameter('tracing.ai.content.capture', $config['ai']['content']['capture']);
+        $container->setParameter('tracing.ai.content.exclude', $config['ai']['content']['exclude']);
+        $container->setParameter('tracing.ai.content.max_length', $config['ai']['content']['max_length']);
         $container->setParameter('tracing.ai.agent.blacklist', $config['ai']['agent']['blacklist']);
         $container->setParameter('tracing.ai.tool.blacklist', $config['ai']['tool']['blacklist']);
 

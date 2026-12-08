@@ -9,6 +9,8 @@ declare(strict_types=1);
 
 namespace Instrumentation\Semantics\OperationName;
 
+use Symfony\AI\Platform\Model;
+
 interface PlatformOperationNameResolverInterface
 {
     /**
@@ -16,5 +18,5 @@ interface PlatformOperationNameResolverInterface
      *
      * @return string&non-empty-string
      */
-    public function getOperationName(string $model, array $options): string;
+    public function getOperationName(string $model, array $options, Model|null $modelInstance = null): string;
 }

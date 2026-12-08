@@ -80,6 +80,18 @@ instrumentation:
     http:
       enabled: true
       propagate_by_default: true
+    # The AI platforms (Symfony AI): a span per model call, in the GenAI conventions. See docs/tracing/ai.md.
+    ai:
+      enabled: false
+      content:
+
+        # What was said to the models and what they answered, as the GenAI content attributes of the span. Off by default: a prompt holds personal data.
+        # `on_demand`: only the request that carries the on-demand token; `always`: every call.
+        capture: off
+        # The most characters of a text kept; a longer one is cut.
+        max_length: 4000
+        # Left out of a captured call: system_instructions, tool_arguments, tool_results, reasoning. What is kept has no redaction.
+        exclude: []
     # The cache pools (cache.app, cache.system and the application's own): what is asked of them, as spans and as counts on the request, command or message. Off by default; needs symfony/cache. See docs/tracing/cache.md.
     cache:
       enabled: false

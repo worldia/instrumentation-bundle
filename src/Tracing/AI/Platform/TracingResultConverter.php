@@ -22,6 +22,7 @@ final class TracingResultConverter implements ResultConverterInterface
     public function __construct(
         private readonly ResultConverterInterface $inner,
         private readonly SpanInterface $span,
+        private readonly ContentRecorder|null $content = null,
     ) {
     }
 
@@ -41,10 +42,28 @@ final class TracingResultConverter implements ResultConverterInterface
             throw $e;
         }
 
+        $this->recordResult($converted);
         $this->span->setStatus(StatusCode::STATUS_OK);
 
         return $converted;
         // On success, span is ended by TracingTokenUsageExtractor after token extraction.
+    }
+
+    private function recordResult(ResultInterface $result): void
+    {
+        try {
+            $reasons = ContentRecorder::finishReasons($result);
+            if ([] !== $reasons) {
+                $this->span->setAttribute('gen_ai.response.finish_reasons', $reasons);
+            }
+            if (null !== $this->content) {
+                foreach ($this->content->output($result) as $attribute => $value) {
+                    $this->span->setAttribute($attribute, $value);
+                }
+            }
+        } catch (\Throwable) {
+            // the answer left out of its span, never an error of the call
+        }
     }
 
     public function getTokenUsageExtractor(): TokenUsageExtractorInterface

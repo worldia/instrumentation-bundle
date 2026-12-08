@@ -11,6 +11,7 @@ namespace Tests\Instrumentation\Tracing\AI\Platform;
 
 use Instrumentation\Semantics\Attribute\PlatformAttributeProvider;
 use Instrumentation\Semantics\OperationName\PlatformOperationNameResolver;
+use Instrumentation\Tracing\AI\Platform\ContentRecorder;
 use Instrumentation\Tracing\AI\Platform\TracingPlatform;
 use Instrumentation\Tracing\AI\Sampling\OperationNameVoter;
 use OpenTelemetry\API\Trace\Span;
@@ -47,7 +48,7 @@ class TracingPlatformTest extends TestCase
         $platform->invoke('gemini-2.5-pro', 'Hello')->asText();
 
         $this->assertCount(1, $this->spans);
-        $this->assertSame('symfony_ai', $this->spans[0]->getName());
+        $this->assertSame('chat gemini-2.5-pro', $this->spans[0]->getName(), 'the operation and the model, as the conventions name a span');
         $this->assertSame(SpanKind::KIND_CLIENT, $this->spans[0]->getKind());
     }
 
@@ -58,8 +59,9 @@ class TracingPlatformTest extends TestCase
         $platform->invoke('sonar', 'Hello')->asText();
 
         $attributes = $this->spans[0]->getAttributes()->toArray();
-        $this->assertSame('symfony_ai', $attributes['gen_ai.operation.name']);
-        $this->assertSame('perplexity', $attributes['gen_ai.system']);
+        $this->assertSame('chat', $attributes['gen_ai.operation.name']);
+        $this->assertSame('perplexity', $attributes['ai.platform.name']);
+        $this->assertSame(['stop'], $attributes['gen_ai.response.finish_reasons']);
         $this->assertSame('sonar', $attributes['gen_ai.request.model']);
     }
 
@@ -228,7 +230,39 @@ class TracingPlatformTest extends TestCase
         $this->assertCount(0, $this->spans);
     }
 
-    private function buildPlatform(string $system, TokenUsageExtractorInterface|null $extractor = null): TracingPlatform
+    public function testTheContentOfACallIsOnItsSpanOnlyWhenCaptured(): void
+    {
+        $captured = $this->buildPlatform('gemini', content: new ContentRecorder(ContentRecorder::CAPTURE_ALWAYS));
+        $captured->invoke('gemini-2.5-pro', 'Hello')->asText();
+
+        $attributes = $this->spans[0]->getAttributes()->toArray();
+        $this->assertSame('[{"role":"user","parts":[{"type":"text","content":"Hello"}]}]', $attributes['gen_ai.input.messages']);
+        $this->assertSame('[{"role":"assistant","parts":[{"type":"text","content":"response"}],"finish_reason":"stop"}]', $attributes['gen_ai.output.messages']);
+
+        $this->spans->exchangeArray([]);
+        foreach ([null, new ContentRecorder()] as $recorder) {
+            $this->buildPlatform('gemini', content: $recorder)->invoke('gemini-2.5-pro', 'Hello')->asText();
+        }
+        foreach ($this->spans as $span) {
+            $this->assertArrayNotHasKey('gen_ai.input.messages', $span->getAttributes()->toArray());
+            $this->assertArrayNotHasKey('gen_ai.output.messages', $span->getAttributes()->toArray());
+        }
+    }
+
+    public function testTheModelAndTheCacheAndReasoningTokensAreOnTheSpan(): void
+    {
+        $extractor = $this->createStub(TokenUsageExtractorInterface::class);
+        $extractor->method('extract')->willReturn(new TokenUsage(promptTokens: 10, completionTokens: 5, thinkingTokens: 3, cacheCreationTokens: 7, cacheReadTokens: 2, model: 'claude-haiku-5-5-20261201'));
+        $this->buildPlatform('anthropic', $extractor)->invoke('claude-haiku-5-5', 'Hello')->asText();
+
+        $attributes = $this->spans[0]->getAttributes()->toArray();
+        $this->assertSame('claude-haiku-5-5-20261201', $attributes['gen_ai.response.model']);
+        $this->assertSame(2, $attributes['gen_ai.usage.cache_read.input_tokens']);
+        $this->assertSame(7, $attributes['gen_ai.usage.cache_creation.input_tokens']);
+        $this->assertSame(3, $attributes['gen_ai.usage.reasoning.output_tokens']);
+    }
+
+    private function buildPlatform(string $system, TokenUsageExtractorInterface|null $extractor = null, ContentRecorder|null $content = null): TracingPlatform
     {
         $converter = $this->createStub(ResultConverterInterface::class);
         $converter->method('convert')->willReturn(new TextResult('response'));
@@ -237,6 +271,6 @@ class TracingPlatformTest extends TestCase
         $inner = $this->createStub(PlatformInterface::class);
         $inner->method('invoke')->willReturn(new DeferredResult($converter, new InMemoryRawResult()));
 
-        return new TracingPlatform($inner, $this->tracerProvider, new PlatformOperationNameResolver(), new PlatformAttributeProvider(), $system, new OperationNameVoter([]));
+        return new TracingPlatform($inner, $this->tracerProvider, new PlatformOperationNameResolver(), new PlatformAttributeProvider(), $system, new OperationNameVoter([]), $content);
     }
 }

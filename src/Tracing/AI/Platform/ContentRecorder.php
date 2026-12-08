@@ -1,0 +1,274 @@
+<?php
+
+declare(strict_types=1);
+
+/*
+ * This file is part of the worldia/instrumentation-bundle package.
+ * (c) Worldia <developers@worldia.com>
+ */
+
+namespace Instrumentation\Tracing\AI\Platform;
+
+use Instrumentation\OnDemand\OnDemandTrigger;
+use Symfony\AI\Platform\Message\AssistantMessage;
+use Symfony\AI\Platform\Message\Content\Audio;
+use Symfony\AI\Platform\Message\Content\ContentInterface;
+use Symfony\AI\Platform\Message\Content\Document;
+use Symfony\AI\Platform\Message\Content\DocumentUrl;
+use Symfony\AI\Platform\Message\Content\File;
+use Symfony\AI\Platform\Message\Content\Image;
+use Symfony\AI\Platform\Message\Content\ImageUrl;
+use Symfony\AI\Platform\Message\Content\Text;
+use Symfony\AI\Platform\Message\Content\Thinking;
+use Symfony\AI\Platform\Message\Content\Video;
+use Symfony\AI\Platform\Message\MessageBag;
+use Symfony\AI\Platform\Message\MessageInterface;
+use Symfony\AI\Platform\Message\Role;
+use Symfony\AI\Platform\Message\SystemMessage;
+use Symfony\AI\Platform\Message\ToolCallMessage;
+use Symfony\AI\Platform\Result\ChoiceResult;
+use Symfony\AI\Platform\Result\MultiPartResult;
+use Symfony\AI\Platform\Result\ObjectResult;
+use Symfony\AI\Platform\Result\ResultInterface;
+use Symfony\AI\Platform\Result\TextResult;
+use Symfony\AI\Platform\Result\ToolCall;
+use Symfony\AI\Platform\Result\ToolCallResult;
+
+/**
+ * What was said to a model and what it answered, as the GenAI conventions' content attributes of its span: `gen_ai.input.messages`,
+ * `gen_ai.system_instructions` and `gen_ai.output.messages`, JSON in the conventions' message format. Opt-in (`tracing.ai.content`): a
+ * prompt holds the traveller's trip, and a trace is read by more people than a conversation is. Binary content (an image, a document) is
+ * named, never put in; a text is cut at `max_length` characters, and a conversation too long for an attribute loses its oldest messages.
+ */
+final class ContentRecorder
+{
+    public const CAPTURE_OFF = 'off';
+    public const CAPTURE_ON_DEMAND = 'on_demand';
+    public const CAPTURE_ALWAYS = 'always';
+
+    /** The most an attribute holds, in bytes: the oldest messages of a longer conversation are left out. */
+    private const MAX_BYTES = 65536;
+
+    public function __construct(
+        private readonly string $capture = self::CAPTURE_OFF,
+        private readonly int $maxLength = 4000,
+        private readonly OnDemandTrigger|null $onDemand = null,
+        /** @var list<string> what is left out: `system_instructions`, `tool_arguments`, `tool_results`, `reasoning` */
+        private readonly array $exclude = [],
+    ) {
+    }
+
+    /** Whether the call being made has its content captured: always, or only the request an operator asked for (`instrumentation.on_demand`). */
+    public function capturing(): bool
+    {
+        return self::CAPTURE_ALWAYS === $this->capture || (self::CAPTURE_ON_DEMAND === $this->capture && true === $this->onDemand?->isOn());
+    }
+
+    /**
+     * @param array<mixed>|string|object $input
+     *
+     * @return array<non-empty-string, string>
+     */
+    public function input(array|string|object $input): array
+    {
+        $messages = [];
+        $system = [];
+
+        if ($input instanceof MessageBag) {
+            foreach ($input->getMessages() as $message) {
+                if ($message instanceof SystemMessage) {
+                    if ($this->excludes('system_instructions')) {
+                        continue;
+                    }
+                    $system[] = ['type' => 'text', 'content' => $this->cut((string) $message->getContent())];
+                    continue;
+                }
+                $messages[] = ['role' => $this->role($message), 'parts' => $this->messageParts($message)];
+            }
+        } elseif (\is_string($input)) {
+            $messages[] = ['role' => 'user', 'parts' => [['type' => 'text', 'content' => $this->cut($input)]]];
+        } elseif (\is_array($input)) {
+            foreach ($input as $item) {
+                $messages[] = ['role' => 'user', 'parts' => [['type' => 'text', 'content' => $this->cut(\is_string($item) ? $item : '['.get_debug_type($item).']')]]];
+            }
+        } else {
+            $messages[] = ['role' => 'user', 'parts' => [['type' => 'unsupported']]];
+        }
+
+        $attributes = ['gen_ai.input.messages' => $this->encode($messages)];
+        if ([] !== $system) {
+            $attributes['gen_ai.system_instructions'] = $this->encode($system);
+        }
+
+        return $attributes;
+    }
+
+    /**
+     * @return array<non-empty-string, string>
+     */
+    public function output(ResultInterface $result): array
+    {
+        $messages = $this->outputMessages($result);
+
+        return [] === $messages ? [] : ['gen_ai.output.messages' => $this->encode($messages)];
+    }
+
+    /**
+     * Why the model stopped, as far as the kind of result says: `tool_call` for a call of a tool, `stop` for an answer; none for a result
+     * that is neither (a stream, a binary, a reasoning): the platform does not say why those ended.
+     *
+     * @return list<string>
+     */
+    public static function finishReasons(ResultInterface $result): array
+    {
+        if ($result instanceof ChoiceResult) {
+            return array_merge(...array_map(self::finishReasons(...), $result->getContent()));
+        }
+        if ($result instanceof MultiPartResult) {
+            return [null !== $result->asToolCallResult() ? 'tool_call' : 'stop'];
+        }
+        if ($result instanceof ToolCallResult) {
+            return ['tool_call'];
+        }
+
+        return $result instanceof TextResult || $result instanceof ObjectResult ? ['stop'] : [];
+    }
+
+    /**
+     * @return list<array<string, mixed>>
+     */
+    private function outputMessages(ResultInterface $result): array
+    {
+        if ($result instanceof ChoiceResult) {
+            return array_merge(...array_map($this->outputMessages(...), $result->getContent()));
+        }
+
+        $reasons = self::finishReasons($result);
+        if ([] === $reasons) {
+            return [];
+        }
+
+        return [['role' => 'assistant', 'parts' => $this->resultParts($result), 'finish_reason' => $reasons[0]]];
+    }
+
+    /**
+     * @return list<array<string, mixed>>
+     */
+    private function resultParts(ResultInterface $result): array
+    {
+        if ($result instanceof TextResult) {
+            return [['type' => 'text', 'content' => $this->cut($result->getContent())]];
+        }
+        if ($result instanceof ObjectResult) {
+            return [['type' => 'text', 'content' => $this->cut((string) json_encode($result->getContent(), \JSON_UNESCAPED_UNICODE | \JSON_UNESCAPED_SLASHES | \JSON_PARTIAL_OUTPUT_ON_ERROR))]];
+        }
+        if ($result instanceof ToolCallResult) {
+            return array_values(array_map($this->toolCallPart(...), $result->getContent()));
+        }
+        if ($result instanceof MultiPartResult) {
+            return array_merge(...array_map($this->resultParts(...), $result->getContent()));
+        }
+
+        // A stream is not read here (it would be consumed), and nothing else is known: no part.
+        return [];
+    }
+
+    /**
+     * @return list<array<string, mixed>>
+     */
+    private function messageParts(MessageInterface $message): array
+    {
+        if ($message instanceof ToolCallMessage) {
+            return [['type' => 'tool_call_response', 'id' => $message->getToolCall()->getId(), 'response' => $this->excludes('tool_results') ? '[left out]' : $this->cut((string) $message->asText())]];
+        }
+
+        $content = $message->getContent();
+        $parts = [];
+        foreach (\is_array($content) ? $content : [$content] as $item) {
+            $parts[] = match (true) {
+                \is_string($item) => ['type' => 'text', 'content' => $this->cut($item)],
+                $item instanceof Text => ['type' => 'text', 'content' => $this->cut($item->getText())],
+                $item instanceof ToolCall => $this->toolCallPart($item),
+                $item instanceof Thinking => $this->excludes('reasoning') ? null : ['type' => 'reasoning', 'content' => $this->cut($item->getContent())],
+                $item instanceof ContentInterface => $this->nonText($item),
+                default => null,
+            };
+        }
+        // The calls are in the content already, or only in the message's own list.
+        if ($message instanceof AssistantMessage && $message->hasToolCalls() && [] === array_filter($parts, static fn (mixed $part): bool => \is_array($part) && 'tool_call' === $part['type'])) {
+            foreach ($message->getToolCalls() as $call) {
+                $parts[] = $this->toolCallPart($call);
+            }
+        }
+
+        return array_values(array_filter($parts));
+    }
+
+    /**
+     * @return array<string, mixed>
+     */
+    private function toolCallPart(ToolCall $call): array
+    {
+        $part = ['type' => 'tool_call', 'id' => $call->getId(), 'name' => $call->getName()];
+        if ($this->excludes('tool_arguments')) {
+            return $part;
+        }
+
+        $arguments = (string) json_encode($call->getArguments(), \JSON_UNESCAPED_UNICODE | \JSON_UNESCAPED_SLASHES | \JSON_PARTIAL_OUTPUT_ON_ERROR);
+        // An object, as the conventions say, even with no argument; a long one is a (cut) string.
+        $part['arguments'] = \strlen($arguments) > $this->maxLength ? $this->cut($arguments) : (object) $call->getArguments();
+
+        return $part;
+    }
+
+    /**
+     * A content that is not text, named: the conventions' modality (image, audio, video) where it has one.
+     *
+     * @return array<string, string>
+     */
+    private function nonText(ContentInterface $content): array
+    {
+        return match (true) {
+            $content instanceof Image, $content instanceof ImageUrl => ['type' => 'blob', 'modality' => 'image'],
+            $content instanceof Audio => ['type' => 'blob', 'modality' => 'audio'],
+            $content instanceof Video => ['type' => 'blob', 'modality' => 'video'],
+            $content instanceof Document, $content instanceof DocumentUrl, $content instanceof File => ['type' => 'file'],
+            default => ['type' => 'unsupported'],
+        };
+    }
+
+    private function excludes(string $what): bool
+    {
+        return \in_array($what, $this->exclude, true);
+    }
+
+    private function role(MessageInterface $message): string
+    {
+        return match ($message->getRole()) {
+            Role::System => 'system',
+            Role::Assistant => 'assistant',
+            Role::ToolCall => 'tool',
+            default => 'user',
+        };
+    }
+
+    private function cut(string $text): string
+    {
+        return mb_strlen($text) > $this->maxLength ? mb_substr($text, 0, $this->maxLength).'...' : $text;
+    }
+
+    /**
+     * @param list<array<string, mixed>> $messages
+     */
+    private function encode(array $messages): string
+    {
+        $flags = \JSON_UNESCAPED_UNICODE | \JSON_UNESCAPED_SLASHES | \JSON_PARTIAL_OUTPUT_ON_ERROR;
+        $json = (string) json_encode($messages, $flags);
+        while (\strlen($json) > self::MAX_BYTES && \count($messages) > 1) {
+            array_shift($messages);
+            $json = (string) json_encode($messages, $flags);
+        }
+
+        return $json;
+    }
+}
