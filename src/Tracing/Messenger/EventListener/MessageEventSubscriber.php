@@ -9,6 +9,7 @@ declare(strict_types=1);
 
 namespace Instrumentation\Tracing\Messenger\EventListener;
 
+use Instrumentation\Semantics\Attribute\MessageAttributeProvider;
 use Instrumentation\Semantics\Attribute\MessageAttributeProviderInterface;
 use Instrumentation\Semantics\OperationName\MessageOperationNameResolverInterface;
 use Instrumentation\Tracing\Bridge\ContextInitializer;
@@ -148,6 +149,9 @@ class MessageEventSubscriber implements EventSubscriberInterface, ResetInterface
         if (null !== $system = $this->getSystem(reset($senders))) {
             $attributes['messaging.system.name'] = $system;
         }
+        if ('rabbitmq' === $system && null !== $routingKey = $this->getRoutingKey($envelope)) {
+            $attributes[MessageAttributeProvider::RABBITMQ_DESTINATION_ROUTING_KEY] = $routingKey;
+        }
 
         $span = $this->getTracer()
             ->spanBuilder($this->operationNameResolver->getOperationName($envelope, 'send'))
@@ -156,6 +160,15 @@ class MessageEventSubscriber implements EventSubscriberInterface, ResetInterface
             ->startSpan();
 
         $this->sendScopes[] = [$span, $span->activate()];
+    }
+
+    /** The routing key the message is published under, when it carries one for RabbitMQ (its `AmqpStamp`). */
+    private function getRoutingKey(Envelope $envelope): string|null
+    {
+        $stamp = $envelope->last(\Symfony\Component\Messenger\Bridge\Amqp\Transport\AmqpStamp::class); // @phpstan-ignore-line
+        $routingKey = null === $stamp ? '' : (string) $stamp->getRoutingKey(); // @phpstan-ignore-line
+
+        return '' === $routingKey ? null : $routingKey;
     }
 
     private function getSystem(object $sender): string|null

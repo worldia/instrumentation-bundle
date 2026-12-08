@@ -31,6 +31,7 @@
     "phpunit/phpunit": "^11.5 || ^12.0 || ^13.0",
     "symfony/ai-agent": ">=0.14.1 <1.0",
     "symfony/ai-platform": ">=0.14.1 <1.0",
+    "symfony/amqp-messenger": "^7.4 || ^8.0",
     "symfony/framework-bundle": "^7.4 || ^8.0",
     "symfony/http-client": "^7.4 || ^8.0",
     "symfony/messenger": "^7.4 || ^8.0",
