@@ -188,6 +188,8 @@ class MessageEventSubscriber implements EventSubscriberInterface, ResetInterface
 
         $event->addStamps(new ConsumedAtStamp());
 
+        $this->mainSpanContext->setOperationSubject(MainSpanContextInterface::KIND_MESSAGE, \get_class($event->getEnvelope()->getMessage()));
+
         $attributes = array_merge($this->getAttributes($event->getEnvelope()), [
             'messaging.operation.name' => 'process',
             'messaging.operation.type' => 'process',

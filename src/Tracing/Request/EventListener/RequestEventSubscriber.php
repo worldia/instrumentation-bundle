@@ -93,6 +93,9 @@ class RequestEventSubscriber implements EventSubscriberInterface
 
             $this->serverScope = $this->serverSpan->activate();
             $this->mainSpanContext->setMainSpan($this->serverSpan);
+            // At the start of every main request, not once routed (a 404, an early answer): what `tracing.request.blacklist` matches, and no
+            // subject of an earlier operation survives in a host that does not reset between them.
+            $this->mainSpanContext->setOperationSubject(MainSpanContextInterface::KIND_REQUEST, $request->getPathInfo());
         }
 
         $this->startSpanForRequest($request, $event->isMainRequest());

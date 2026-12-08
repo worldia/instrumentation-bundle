@@ -10,6 +10,7 @@ declare(strict_types=1);
 namespace Instrumentation\DependencyInjection;
 
 use OpenTelemetry\SemConv\Attributes\ServiceAttributes;
+use Symfony\Component\Config\Definition\Builder\ArrayNodeDefinition;
 use Symfony\Component\Config\Definition\Builder\TreeBuilder;
 use Symfony\Component\Config\Definition\ConfigurationInterface;
 
@@ -210,6 +211,9 @@ class Configuration implements ConfigurationInterface
                                             ->defaultValue([])
                                             ->enumPrototype()->values(['system_instructions', 'tool_arguments', 'tool_results', 'reasoning'])->end()
                                         ->end()
+                                        ->append($this->contentFilters('request', 'requests', 'the path', 'Paths', 'tracing.request.blacklist'))
+                                        ->append($this->contentFilters('command', 'commands', 'the command name', 'Command names', 'tracing.command.blacklist'))
+                                        ->append($this->contentFilters('message', 'messages', 'the class of the message', 'Message classes', 'tracing.message.blacklist'))
                                         ->integerNode('max_length')
                                             ->info('The most characters of a text kept (a message, a tool call\'s arguments, an answer); a longer one is cut. A conversation too long for an attribute (64 KB) loses its oldest messages.')
                                             ->defaultValue(4000)
@@ -408,5 +412,37 @@ class Configuration implements ConfigurationInterface
         ->end();
 
         return $treeBuilder;
+    }
+
+    /** The `whitelist` and `blacklist` of one kind of operation for `tracing.ai.content`: patterns that compile, or the container does not. */
+    private function contentFilters(string $kind, string $plural, string $subject, string $subjects, string $like): ArrayNodeDefinition
+    {
+        $patterns = static function (string $name, string $info): ArrayNodeDefinition {
+            $node = new ArrayNodeDefinition($name);
+            $node
+                ->info($info)
+                ->defaultValue([])
+                ->scalarPrototype()
+                    ->validate()
+                        // Used between `|` delimiters, as the sampling blacklists use them: a pattern that does not compile (an unbalanced
+                        // parenthesis, a `|` inside) is refused here, because a blacklist that silently matches nothing captures what it hides.
+                        ->ifTrue(static fn (mixed $pattern): bool => !\is_string($pattern) || false === @preg_match("|$pattern|", ''))
+                        ->thenInvalid('%s is not a pattern: it is used between | delimiters, so no | inside (list two patterns), a backslash is \\\\ in a single-quoted YAML string, and the parentheses must balance.')
+                    ->end()
+                ->end();
+
+            return $node;
+        };
+
+        $node = new ArrayNodeDefinition($kind);
+        $node
+            ->info(\sprintf('Which %s have their calls captured, by %s, like `%s` matches it.', $plural, $subject, $like))
+            ->addDefaultsIfNotSet()
+            ->children()
+                ->append($patterns('whitelist', \sprintf('%s (regex) captured with `on_demand` without the token. A command or a message carries no token: with `on_demand`, only these are.', $subjects)))
+                ->append($patterns('blacklist', \sprintf('%s (regex) never captured, with `on_demand` or `always`, token or not.', $subjects)))
+            ->end();
+
+        return $node;
     }
 }

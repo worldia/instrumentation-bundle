@@ -17,6 +17,8 @@ final class MainSpanContext implements MainSpanContextInterface, ResetInterface
 {
     private SpanInterface|null $mainSpan = null;
     private string|null $operationName = null;
+    private string|null $operationKind = null;
+    private string|null $operationSubject = null;
 
     public function setCurrent(): void
     {
@@ -47,9 +49,27 @@ final class MainSpanContext implements MainSpanContextInterface, ResetInterface
         $this->operationName = $name;
     }
 
+    public function setOperationSubject(string $kind, string|null $subject): void
+    {
+        $this->operationKind = $kind;
+        $this->operationSubject = $subject;
+    }
+
+    public function getOperationKind(): string|null
+    {
+        return $this->operationKind;
+    }
+
+    public function getOperationSubject(): string|null
+    {
+        return $this->operationSubject;
+    }
+
     public function reset(): void
     {
         $this->mainSpan = null;
         $this->operationName = null;
+        $this->operationKind = null;
+        $this->operationSubject = null;
     }
 }
