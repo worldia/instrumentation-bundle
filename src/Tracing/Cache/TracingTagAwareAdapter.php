@@ -18,25 +18,30 @@ use Symfony\Contracts\Cache\TagAwareCacheInterface;
  */
 class TracingTagAwareAdapter extends TracingAdapter implements TagAwareAdapterInterface, TagAwareCacheInterface
 {
-    private TagAwareAdapterInterface $tagAwarePool;
-
     public function __construct(TagAwareAdapterInterface $pool, string $poolName, TracerProviderInterface $tracerProvider, CacheTally $tally)
     {
         parent::__construct($pool, $poolName, $tracerProvider, $tally);
-        $this->tagAwarePool = $pool;
     }
 
     public function invalidateTags(array $tags): bool
     {
         if ($this->disabled?->__invoke()) {
-            return $this->tagAwarePool->invalidateTags($tags);
+            return $this->tagAwarePool()->invalidateTags($tags);
         }
         $event = $this->start(__FUNCTION__);
         try {
-            return $event->result = $this->tagAwarePool->invalidateTags($tags);
+            return $event->result = $this->tagAwarePool()->invalidateTags($tags);
         } finally {
             $event->end = microtime(true);
             $this->flush();
         }
+    }
+
+    /** The pool is replaced by a namespaced one when this has a sub-namespace: always read it from the parent. */
+    private function tagAwarePool(): TagAwareAdapterInterface
+    {
+        \assert($this->pool instanceof TagAwareAdapterInterface);
+
+        return $this->pool;
     }
 }

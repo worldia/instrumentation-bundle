@@ -11,6 +11,7 @@ namespace Instrumentation\Tracing\Cache;
 
 use Instrumentation\Tracing\TracerAwareTrait;
 use OpenTelemetry\API\Trace\SpanKind;
+use OpenTelemetry\API\Trace\StatusCode;
 use OpenTelemetry\API\Trace\TracerProviderInterface;
 use Symfony\Component\Cache\Adapter\AdapterInterface;
 use Symfony\Component\Cache\Adapter\TraceableAdapter;
@@ -38,8 +39,6 @@ class TracingAdapter extends TraceableAdapter
 
     /** @var list<TraceableAdapterEvent> the calls made, not yet spans */
     private array $pending = [];
-    /** @var array<int, true> the lazy `getItems` calls (by object id) whose items have not been read */
-    private array $reading = [];
 
     public function __construct(AdapterInterface $pool, private readonly string $poolName, TracerProviderInterface $tracerProvider, private readonly CacheTally $tally)
     {
@@ -106,25 +105,15 @@ class TracingAdapter extends TraceableAdapter
 
     public function getItems(array $keys = []): iterable
     {
-        $items = parent::getItems($keys);
-        $event = end($this->pending);
-        if (!$event instanceof TraceableAdapterEvent || !$items instanceof \Generator) {
+        try {
+            $items = parent::getItems($keys);
+
+            // Read now, not as the caller gets to it: the hits and misses are known as the items are read, and a result nobody iterates
+            // (or iterates late) would leave its call pending for good. The pool's items come in one round trip anyway.
+            return $items instanceof \Generator ? iterator_to_array($items) : $items;
+        } finally {
             $this->flush();
-
-            return $items;
         }
-
-        // Its hits and misses are known as the items are read.
-        $this->reading[spl_object_id($event)] = true;
-
-        return (function () use ($items, $event): \Generator {
-            try {
-                yield from $items;
-            } finally {
-                unset($this->reading[spl_object_id($event)]);
-                $this->flush();
-            }
-        })();
     }
 
     public function clear(string $prefix = ''): bool
@@ -163,6 +152,18 @@ class TracingAdapter extends TraceableAdapter
         }
     }
 
+    public function reset(): void
+    {
+        $this->pending = [];
+        parent::reset();
+    }
+
+    public function __clone()
+    {
+        // A pool with a sub-namespace has its own calls: the ones pending are the original's to make spans of.
+        $this->pending = [];
+    }
+
     protected function start(string $name): TraceableAdapterEvent
     {
         return $this->pending[] = parent::start($name);
@@ -175,7 +176,7 @@ class TracingAdapter extends TraceableAdapter
 
         $still = [];
         foreach ($this->pending as $event) {
-            if (!isset($event->end) || isset($this->reading[spl_object_id($event)])) {
+            if (!isset($event->end)) {
                 $still[] = $event;
                 continue;
             }
@@ -216,12 +217,16 @@ class TracingAdapter extends TraceableAdapter
         }
 
         $startNs = (int) round($event->start * 1e9);
-        $this->getTracer()
+        $span = $this->getTracer()
             ->spanBuilder($operation.' '.$this->poolName) // @phpstan-ignore-line
             ->setSpanKind(SpanKind::KIND_CLIENT)
             ->setAttributes($attributes)
             ->setStartTimestamp($startNs)
-            ->startSpan()
-            ->end($startNs + $durationNs);
+            ->startSpan();
+        // The recorder sets a call's result once it has returned: without one, it threw (the pool, or the callback of a `get`).
+        if (!isset($event->result)) {
+            $span->setStatus(StatusCode::STATUS_ERROR);
+        }
+        $span->end($startNs + $durationNs);
     }
 }

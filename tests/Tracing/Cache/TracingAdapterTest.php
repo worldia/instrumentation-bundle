@@ -165,4 +165,46 @@ final class TracingAdapterTest extends TestCase
 
         return $byName;
     }
+
+    public function testItemsNobodyReadAreStillCountedAndNothingStaysPending(): void
+    {
+        $cache = $this->adapter();
+        $main = $this->mainSpan('request');
+
+        $cache->getItems(['a', 'b']); // the result is dropped, unread
+        $main->end();
+
+        $this->assertSame(2, $this->spans()['request'][0]->getAttributes()->get('cache.misses'));
+        $this->assertCount(1, $this->spans()['get app']);
+    }
+
+    public function testASubNamespaceInvalidatesItsOwnTags(): void
+    {
+        $inner = new TagAwareAdapter(new ArrayAdapter());
+        $cache = new TracingTagAwareAdapter($inner, 'tags', $this->provider, new CacheTally($this->mainSpanContext));
+        $main = $this->mainSpan('request');
+        $namespaced = $cache->withSubNamespace('x');
+        $namespaced->save($namespaced->getItem('k')->set('v')->tag('t'));
+
+        $namespaced->invalidateTags(['t']);
+        $main->end();
+
+        $this->assertFalse($namespaced->getItem('k')->isHit(), 'its own item is gone');
+        $this->assertSame('x:k', $this->spans()['put tags'][0]->getAttributes()->get('cache.key'));
+    }
+
+    public function testAThrowingCallbackIsAFailedSpan(): void
+    {
+        $cache = $this->adapter();
+        $main = $this->mainSpan('request');
+
+        try {
+            $cache->get('k', static fn (): never => throw new \RuntimeException('boom'));
+            $this->fail('the exception is the callback\'s');
+        } catch (\RuntimeException) {
+        }
+        $main->end();
+
+        $this->assertSame('Error', $this->spans()['get app'][0]->getStatus()->getCode());
+    }
 }
