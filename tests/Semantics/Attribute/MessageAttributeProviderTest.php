@@ -94,4 +94,37 @@ class MessageAttributeProviderTest extends TestCase
         $this->assertEquals('rabbitmq', $attributes['messaging.system.name']);
         $this->assertArrayNotHasKey('messaging.system', $attributes);
     }
+
+    public function testItSetsTheRoutingKeyOfAMessageReceivedFromRabbitMq(): void
+    {
+        if (!class_exists(\AMQPEnvelope::class) || !class_exists(AmqpReceivedStamp::class)) {
+            $this->markTestSkipped();
+
+            return;
+        }
+
+        $amqpEnvelope = $this->createStub(\AMQPEnvelope::class);
+        $amqpEnvelope->method('getRoutingKey')->willReturn('places.searched');
+
+        $attributes = (new MessageAttributeProvider())->getAttributes(new Envelope(new \stdClass(), [new AmqpReceivedStamp($amqpEnvelope, 'jobs')]));
+
+        $this->assertSame('places.searched', $attributes['rabbitmq.destination.routing_key']);
+        $this->assertArrayNotHasKey('messaging.rabbitmq.destination.routing_key', $attributes, 'the deprecated name');
+    }
+
+    public function testItSetsNoRoutingKeyWhenTheMessageCameWithNone(): void
+    {
+        if (!class_exists(\AMQPEnvelope::class) || !class_exists(AmqpReceivedStamp::class)) {
+            $this->markTestSkipped();
+
+            return;
+        }
+
+        $amqpEnvelope = $this->createStub(\AMQPEnvelope::class);
+        $amqpEnvelope->method('getRoutingKey')->willReturn('');
+
+        $attributes = (new MessageAttributeProvider())->getAttributes(new Envelope(new \stdClass(), [new AmqpReceivedStamp($amqpEnvelope, 'jobs')]));
+
+        $this->assertArrayNotHasKey('rabbitmq.destination.routing_key', $attributes);
+    }
 }

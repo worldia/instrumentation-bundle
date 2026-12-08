@@ -19,6 +19,8 @@ use OpenTelemetry\SDK\Trace\SpanExporter\InMemoryExporter;
 use OpenTelemetry\SDK\Trace\SpanProcessor\SimpleSpanProcessor;
 use OpenTelemetry\SDK\Trace\TracerProvider;
 use PHPUnit\Framework\TestCase;
+use Symfony\Component\Messenger\Bridge\Amqp\Transport\AmqpSender;
+use Symfony\Component\Messenger\Bridge\Amqp\Transport\AmqpStamp;
 use Symfony\Component\Messenger\Envelope;
 use Symfony\Component\Messenger\Event\SendMessageToTransportsEvent;
 use Symfony\Component\Messenger\Event\WorkerMessageFailedEvent;
@@ -59,6 +61,56 @@ class MessageEventSubscriberTest extends TestCase
         $this->assertSame('send', $spans[0]->getAttributes()->get('messaging.operation.type'));
         $this->assertSame('async', $spans[0]->getAttributes()->get('messaging.destination.name'));
         $this->assertSame(['async', 'audit'], $spans[0]->getAttributes()->get('messenger.transports'));
+    }
+
+    public function testAMessagePublishedToRabbitMqNamesItsRoutingKey(): void
+    {
+        if (!class_exists(AmqpStamp::class)) {
+            $this->markTestSkipped('symfony/amqp-messenger is not installed');
+
+            return;
+        }
+
+        $event = new SendMessageToTransportsEvent((new Envelope(new \stdClass()))->with(new AmqpStamp('places.searched')), ['async' => $this->createStub(AmqpSender::class)]);
+
+        $this->subscriber->onSend($event);
+        $this->subscriber->onSent($event);
+
+        $attributes = $this->exporter->getSpans()[0]->getAttributes();
+        $this->assertSame('places.searched', $attributes->get('rabbitmq.destination.routing_key'));
+        $this->assertNull($attributes->get('messaging.rabbitmq.destination.routing_key'), 'the deprecated name');
+    }
+
+    public function testAnAmqpStampOnAMessageNotSentToRabbitMqNamesNoRoutingKey(): void
+    {
+        if (!class_exists(AmqpStamp::class)) {
+            $this->markTestSkipped('symfony/amqp-messenger is not installed');
+
+            return;
+        }
+
+        $event = new SendMessageToTransportsEvent((new Envelope(new \stdClass()))->with(new AmqpStamp('places.searched')), ['async' => new \stdClass()]);
+
+        $this->subscriber->onSend($event);
+        $this->subscriber->onSent($event);
+
+        $this->assertNull($this->exporter->getSpans()[0]->getAttributes()->get('rabbitmq.destination.routing_key'));
+    }
+
+    public function testAMessageWithNoRoutingKeyNamesNone(): void
+    {
+        if (!class_exists(AmqpStamp::class)) {
+            $this->markTestSkipped('symfony/amqp-messenger is not installed');
+
+            return;
+        }
+
+        $event = new SendMessageToTransportsEvent((new Envelope(new \stdClass()))->with(new AmqpStamp()), ['async' => $this->createStub(AmqpSender::class)]);
+
+        $this->subscriber->onSend($event);
+        $this->subscriber->onSent($event);
+
+        $this->assertNull($this->exporter->getSpans()[0]->getAttributes()->get('rabbitmq.destination.routing_key'));
     }
 
     public function testANestedDispatchEndsItsOwnSpanFirst(): void

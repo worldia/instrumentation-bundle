@@ -24,6 +24,9 @@ class MessageAttributeProvider implements MessageAttributeProviderInterface
      */
     private const MESSAGING_SYSTEM_NAME = 'messaging.system.name';
 
+    /** `rabbitmq.destination.routing_key`: the name OpenTelemetry gave `messaging.rabbitmq.destination.routing_key`, which is deprecated. */
+    public const RABBITMQ_DESTINATION_ROUTING_KEY = 'rabbitmq.destination.routing_key';
+
     public function getAttributes(Envelope $envelope): array
     {
         $attributes = [
@@ -37,6 +40,12 @@ class MessageAttributeProvider implements MessageAttributeProviderInterface
         };
         if (null !== $system) {
             $attributes[self::MESSAGING_SYSTEM_NAME] = $system;
+        }
+
+        // The routing key the message was published under: for a topic exchange, what the consumer's binding matched.
+        $amqp = $envelope->last(AmqpReceivedStamp::class); // @phpstan-ignore-line
+        if (null !== $amqp && '' !== ($routingKey = (string) $amqp->getAmqpEnvelope()->getRoutingKey())) { // @phpstan-ignore-line
+            $attributes[self::RABBITMQ_DESTINATION_ROUTING_KEY] = $routingKey;
         }
 
         /** @var TransportMessageIdStamp|null $stamp */
