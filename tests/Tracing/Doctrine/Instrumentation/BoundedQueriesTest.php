@@ -49,11 +49,13 @@ final class BoundedQueriesTest extends TestCase
         $main->end();
 
         $spans = $this->byName();
-        $this->assertCount(1, $spans['db.connection.query'] ?? [], 'only the slow query is a span');
-        $this->assertGreaterThanOrEqual(35_000_000, $this->durationNs($spans['db.connection.query'][0]), 'with its real duration');
-        $this->assertArrayNotHasKey('db.connection.exec', $spans, 'a fast exec leaves no span');
+        $this->assertCount(1, $spans['SELECT'] ?? [], 'only the slow query is a span');
+        $this->assertGreaterThanOrEqual(35_000_000, $this->durationNs($spans['SELECT'][0]), 'with its real duration');
+        $this->assertSame('SELECT slow', $spans['SELECT'][0]->getAttributes()->get('db.query.text'), 'the statement is on its span');
+        $this->assertSame('SELECT', $spans['SELECT'][0]->getAttributes()->get('db.operation.name'));
+        $this->assertArrayNotHasKey('UPDATE', $spans, 'a fast exec leaves no span');
         $this->assertCount(1, $spans['db.orm'] ?? [], 'the db.orm span is made for the slow one');
-        $this->assertSame($spans['db.orm'][0]->getSpanId(), $spans['db.connection.query'][0]->getParentSpanId());
+        $this->assertSame($spans['db.orm'][0]->getSpanId(), $spans['SELECT'][0]->getParentSpanId());
 
         $request = $spans['request'][0];
         $this->assertSame(4, $request->getAttributes()->get('db.statements.count'));
@@ -71,7 +73,7 @@ final class BoundedQueriesTest extends TestCase
         $after = (int) (microtime(true) * 1e9);
         $main->end();
 
-        $span = $this->byName()['db.connection.query'][0];
+        $span = $this->byName()['SELECT'][0];
         $this->assertGreaterThanOrEqual($before - 1_000_000, $span->getStartEpochNanos());
         $this->assertLessThanOrEqual($after, $span->getEndEpochNanos());
         $this->assertGreaterThan($span->getStartEpochNanos(), $span->getEndEpochNanos());
@@ -107,9 +109,9 @@ final class BoundedQueriesTest extends TestCase
         $main->end();
 
         $spans = $this->byName();
-        $this->assertCount(2, $spans['db.statement.execute'] ?? [], 'both executes were slow');
+        $this->assertCount(2, $spans['SELECT'] ?? [], 'both executes were slow');
         $this->assertArrayNotHasKey('db.connection.prepare', $spans, 'a fast prepare leaves no span');
-        $this->assertSame($spans['db.orm'][0]->getSpanId(), $spans['db.statement.execute'][0]->getParentSpanId());
+        $this->assertSame($spans['db.orm'][0]->getSpanId(), $spans['SELECT'][0]->getParentSpanId());
         $this->assertSame(2, $spans['request'][0]->getAttributes()->get('db.statements.count'));
         $this->assertSame(2, $spans['request'][0]->getAttributes()->get('db.statements.spans'));
     }
@@ -128,7 +130,7 @@ final class BoundedQueriesTest extends TestCase
         $second->end();
 
         $spans = $this->byName();
-        $execute = $spans['db.statement.execute'][0];
+        $execute = $spans['SELECT'][0];
         $this->assertSame($second->getContext()->getTraceId(), $execute->getTraceId(), 'in the trace of the request that ran it');
     }
 
@@ -141,7 +143,7 @@ final class BoundedQueriesTest extends TestCase
         $connection->query('SELECT 2');
         $main->end();
 
-        $this->assertCount(2, $this->byName()['db.connection.query']);
+        $this->assertCount(2, $this->byName()['SELECT']);
     }
 
     private function mainSpan(string $name): \OpenTelemetry\API\Trace\SpanInterface

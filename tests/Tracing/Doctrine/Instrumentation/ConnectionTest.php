@@ -50,16 +50,16 @@ final class ConnectionTest extends TestCase
         $spans = $this->spansByName($exporter);
 
         $this->assertCount(2, $spans['db.orm'], 'one db.orm span per main span, not one per connection');
-        $this->assertCount(3, $spans['db.connection.query']);
+        $this->assertCount(3, $spans['SELECT']);
 
-        foreach ($spans['db.connection.query'] as $i => $query) {
+        foreach ($spans['SELECT'] as $i => $query) {
             $expected = $i < 2 ? $first : $second;
             $this->assertSame($expected->getContext()->getTraceId(), $query->getTraceId(), \sprintf('query %d is in its own request\'s trace', $i + 1));
         }
 
-        $this->assertSame($spans['db.orm'][0]->getSpanId(), $spans['db.connection.query'][0]->getParentSpanId());
-        $this->assertSame($spans['db.orm'][0]->getSpanId(), $spans['db.connection.query'][1]->getParentSpanId(), 'a main span gets a single db.orm span');
-        $this->assertSame($spans['db.orm'][1]->getSpanId(), $spans['db.connection.query'][2]->getParentSpanId());
+        $this->assertSame($spans['db.orm'][0]->getSpanId(), $spans['SELECT'][0]->getParentSpanId());
+        $this->assertSame($spans['db.orm'][0]->getSpanId(), $spans['SELECT'][1]->getParentSpanId(), 'a main span gets a single db.orm span');
+        $this->assertSame($spans['db.orm'][1]->getSpanId(), $spans['SELECT'][2]->getParentSpanId());
         $this->assertSame($second->getContext()->getSpanId(), $spans['db.orm'][1]->getParentSpanId());
     }
 

@@ -142,11 +142,11 @@ final class StatementCaptureTest extends TestCase
         yield 'an E string' => ["SELECT * FROM t WHERE a = E'x\\'y secret'", true, "SELECT * FROM t WHERE a = E'?'"];
         yield 'a dollar-quoted string' => ['SELECT $tag$secret '."'".' text$tag$', true, "SELECT '?'"];
         yield 'a quote never closed' => ["SELECT * FROM t WHERE a = 'secret that goes on", true, "SELECT * FROM t WHERE a = '?'"];
-        yield 'a prepared statement keeps its placeholders and its numbers' => ['SELECT * FROM t WHERE a = $1 AND b = ? LIMIT 10', true, 'SELECT * FROM t WHERE a = $1 AND b = ? LIMIT 10'];
+        yield 'a prepared statement keeps its placeholders and masks the numbers written into it' => ['SELECT * FROM t WHERE a = $1 AND b = ? LIMIT 10', true, 'SELECT * FROM t WHERE a = $1 AND b = ? LIMIT ?'];
         yield 'a prepared statement with an inline literal' => ["SELECT * FROM t WHERE token = 'abc'", true, "SELECT * FROM t WHERE token = '?'"];
         yield 'a statement run as it is loses its numbers' => ['SELECT * FROM t WHERE id = 42 LIMIT 10', false, 'SELECT * FROM t WHERE id = ? LIMIT ?'];
         yield 'non-ASCII text' => ["SELECT * FROM t WHERE nom = 'Zürich' ORDER BY é", true, "SELECT * FROM t WHERE nom = '?' ORDER BY é"];
-        yield 'a comment never closed' => ['SELECT 1 /* traceparent=x', true, 'SELECT 1'];
+        yield 'a comment never closed' => ['SELECT 1 /* traceparent=x', true, 'SELECT ?'];
     }
 
     #[\PHPUnit\Framework\Attributes\DataProvider('texts')]

@@ -95,11 +95,12 @@ trait ConnectionTrait
 
         $capturing = true === $this->tally?->capturing() && (self::OP_CONN_QUERY === $operation || self::OP_CONN_EXEC === $operation);
         $startedAt = $capturing ? hrtime(true) : 0;
+        $described = $this->statementAttributes($operation, $sql);
         $span = $this->getTracer()
-            ->spanBuilder($operation) // @phpstan-ignore-line
+            ->spanBuilder($this->spanName($operation, $described)) // @phpstan-ignore-line
             ->setSpanKind(SpanKind::KIND_CLIENT)
             ->setParent($this->doctrineSpanContext)
-            ->setAttributes($this->attributes)
+            ->setAttributes($this->attributes + $described)
             ->startSpan();
 
         if ($this->logQueries) {
@@ -140,11 +141,12 @@ trait ConnectionTrait
                 }
             }
             if ($spanned) {
+                $described = $this->statementAttributes($operation, $sql);
                 $span = $this->getTracer()
-                    ->spanBuilder($operation) // @phpstan-ignore-line
+                    ->spanBuilder($this->spanName($operation, $described)) // @phpstan-ignore-line
                     ->setSpanKind(SpanKind::KIND_CLIENT)
                     ->setParent($this->doctrineContext())
-                    ->setAttributes($this->attributes)
+                    ->setAttributes($this->attributes + $described)
                     ->setStartTimestamp($startedAtNs)
                     ->startSpan();
                 if ($this->logQueries) {
@@ -153,6 +155,30 @@ trait ConnectionTrait
                 $span->end($startedAtNs + $durationNs);
             }
         }
+    }
+
+    /**
+     * What the span of a query or an exec says about its statement; the other operations (prepare, transactions) carry none: the
+     * statement is the one that executes.
+     *
+     * @return array<string, string>
+     */
+    private function statementAttributes(string $operation, string $sql): array
+    {
+        return self::OP_CONN_QUERY === $operation || self::OP_CONN_EXEC === $operation ? StatementAttributes::of($sql, false) : [];
+    }
+
+    /**
+     * A query's span is named as the database conventions say: its summary (`SELECT places`), else its database system. The other
+     * operations keep theirs.
+     *
+     * @param array<string, string> $described
+     *
+     * @return non-empty-string
+     */
+    private function spanName(string $operation, array $described): string
+    {
+        return [] === $described ? ('' === $operation ? 'db' : $operation) : StatementAttributes::spanName($described, $this->attributes);
     }
 
     /** The context query spans hang under: this main span's `db.orm` span, made if it is not yet. */

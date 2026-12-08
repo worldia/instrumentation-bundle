@@ -39,8 +39,6 @@ final class QueryTally
     private int $totalNs = 0;
     private int $spans = 0;
 
-    private const CAPTURE_TEXT_MAX = 400;
-
     private readonly int $minDurationNs;
 
     private string|null $captureSpanId = null;
@@ -141,36 +139,12 @@ final class QueryTally
             $database = $attributes['db.namespace'] ?? '';
             $main->addEvent('db.statement', [
                 'db.statement.index' => ++$this->captured,
-                'db.statement.text' => self::text($sql, $prepared),
+                'db.statement.text' => StatementAttributes::text($sql, $prepared),
                 'db.statement.duration_ms' => round($durationNs / 1e6, 2),
                 'db.namespace' => \is_string($database) ? $database : '',
             ]);
         } catch (\Throwable) {
             // a statement left out of the capture
         }
-    }
-
-    /** Statements longer than this are not read for literals: their text is not kept. */
-    private const CAPTURE_PARSE_MAX = 65536;
-
-    private static function text(string $sql, bool $prepared): string
-    {
-        if (\strlen($sql) > self::CAPTURE_PARSE_MAX) {
-            return \sprintf('[a statement of %d bytes]', \strlen($sql));
-        }
-        // The quoted literals first, before anything else is cut or collapsed: a string with a quote escaped by a backslash, an
-        // `E'...'` one, a dollar-quoted one, and a quote that is never closed (all that follows it is the literal).
-        $sql = (string) preg_replace(
-            ["~'(?:[^'\\\\]|\\\\.|'')*(?:'|$)~s", '~\$([A-Za-z_]*)\$.*?(?:\$\1\$|$)~s'],
-            ["'?'", "'?'"],
-            $sql,
-        );
-        if (!$prepared) {
-            $sql = (string) preg_replace('~\b\d+(?:\.\d+)?\b~', '?', $sql);
-        }
-        // The comment the trace propagation adds is no part of the statement.
-        $sql = trim((string) preg_replace(['~/\*.*?(?:\*/|$)~s', '~\s+~'], ['', ' '], $sql));
-
-        return mb_strimwidth($sql, 0, self::CAPTURE_TEXT_MAX, '...');
     }
 }
