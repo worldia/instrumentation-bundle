@@ -114,6 +114,38 @@ final class ContentRecorder
     }
 
     /**
+     * The arguments of a tool call, `gen_ai.tool.call.arguments`: JSON, cut at `max_length` (then a string, not an object).
+     *
+     * @param array<array-key, mixed> $arguments
+     *
+     * @return array<non-empty-string, string>
+     */
+    public function toolArguments(array $arguments): array
+    {
+        if ($this->excludes('tool_arguments')) {
+            return [];
+        }
+        $json = (string) json_encode((object) $arguments, \JSON_UNESCAPED_UNICODE | \JSON_UNESCAPED_SLASHES | \JSON_INVALID_UTF8_SUBSTITUTE | \JSON_PARTIAL_OUTPUT_ON_ERROR);
+
+        return ['gen_ai.tool.call.arguments' => $this->cut($json)];
+    }
+
+    /**
+     * What a tool returned, `gen_ai.tool.call.result`: a string as it is, anything else as JSON, cut at `max_length`.
+     *
+     * @return array<non-empty-string, string>
+     */
+    public function toolResult(mixed $result): array
+    {
+        if ($this->excludes('tool_results')) {
+            return [];
+        }
+        $text = \is_string($result) ? $result : (string) json_encode($result, \JSON_UNESCAPED_UNICODE | \JSON_UNESCAPED_SLASHES | \JSON_INVALID_UTF8_SUBSTITUTE | \JSON_PARTIAL_OUTPUT_ON_ERROR);
+
+        return ['gen_ai.tool.call.result' => $this->cut($text)];
+    }
+
+    /**
      * Why the model stopped, as far as the kind of result says: `tool_call` for a call of a tool, `stop` for an answer; none for a result
      * that is neither (a stream, a binary, a reasoning): the platform does not say why those ended.
      *

@@ -11,6 +11,7 @@ namespace Instrumentation\Tracing\AI\Toolbox;
 
 use Instrumentation\Semantics\Attribute\ToolAttributeProviderInterface;
 use Instrumentation\Semantics\OperationName\ToolOperationNameResolverInterface;
+use Instrumentation\Tracing\AI\Platform\ContentRecorder;
 use Instrumentation\Tracing\AI\Sampling\OperationNameVoter;
 use Instrumentation\Tracing\TracerAwareTrait;
 use OpenTelemetry\API\Trace\SpanKind;
@@ -37,6 +38,7 @@ final class TracingToolbox implements ToolboxInterface
         private readonly ToolOperationNameResolverInterface $operationNameResolver,
         private readonly ToolAttributeProviderInterface $attributeProvider,
         private readonly OperationNameVoter $voter,
+        private readonly ContentRecorder|null $content = null,
     ) {
         $this->tracerProvider = $tracerProvider;
     }
@@ -61,9 +63,17 @@ final class TracingToolbox implements ToolboxInterface
             ->setAttributes($this->attributeProvider->getAttributes($toolCall))
             ->startSpan();
 
+        $content = true === $this->content?->capturing() ? $this->content : null;
+        foreach ($content?->toolArguments($toolCall->getArguments()) ?? [] as $attribute => $value) {
+            $span->setAttribute($attribute, $value);
+        }
+
         try {
             $result = $this->toolbox->execute($toolCall);
             $span->setStatus(StatusCode::STATUS_OK);
+            foreach ($content?->toolResult($result->getResult()) ?? [] as $attribute => $value) {
+                $span->setAttribute($attribute, $value);
+            }
 
             return $result;
         } catch (\Throwable $e) {
