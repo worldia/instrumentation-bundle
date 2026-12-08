@@ -44,6 +44,9 @@ final class TestKernel extends Kernel
 
     public function build(ContainerBuilder $container): void
     {
+        // A processor an application tags (`instrumentation.span_processor`) must reach the tracer provider.
+        $container->register(\Tests\Instrumentation\Tracing\Processor\Stub\MarkingSpanProcessor::class)->addTag('instrumentation.span_processor');
+
         // On Symfony 8, the core `event_dispatcher` service is provided by
         // dependency-injection's ServicesBundle, which drops it when
         // symfony/event-dispatcher is only a *dev* dependency of the root package
