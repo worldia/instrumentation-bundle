@@ -34,14 +34,15 @@ final class CacheTally
         private readonly MainSpanContextInterface $mainSpanContext,
         int $minDurationMs = 0,
         private readonly bool $missesAreSpans = true,
+        private readonly bool $active = true,
     ) {
         $this->minDurationNs = max(0, $minDurationMs) * 1_000_000;
     }
 
-    /** Whether the main span records: an operation of an unsampled trace is neither timed nor counted. */
+    /** Whether the main span records, and tracing is active: an operation of an unsampled trace is neither timed nor counted. */
     public function recording(): bool
     {
-        return $this->mainSpanContext->getMainSpan()->isRecording();
+        return $this->active && $this->mainSpanContext->getMainSpan()->isRecording();
     }
 
     /** Whether an operation that took this long, and missed or not, is a span of its own. */

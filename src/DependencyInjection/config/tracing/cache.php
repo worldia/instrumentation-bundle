@@ -21,6 +21,7 @@ return static function (ContainerConfigurator $container) {
             service(MainSpanContextInterface::class),
             param('tracing.cache.min_duration_ms'),
             param('tracing.cache.misses_are_spans'),
+            param('tracing.cache.active'),
         ])
     ;
 };

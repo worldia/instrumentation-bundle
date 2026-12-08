@@ -8,6 +8,7 @@ instrumentation:
   tracing:
     cache:
       enabled: true
+      active: true          # runtime switch, e.g. '%env(bool:CACHE_TRACING_ACTIVE)%'
       pools: []             # by name; every pool when empty
       min_duration_ms: 5    # the shortest operation that is a span of its own
       misses_are_spans: true
@@ -42,5 +43,7 @@ A span is named `<operation> <pool>` (`get cache.app`), is a client span started
 OpenTelemetry has no convention for a cache; these names are this bundle's, chosen as the cache views of the tracing backends read
 them (Sentry's Backend > Caches lists spans by operation and reads `cache.hit` and `cache.key`). A backend that wants its own
 attributes maps these ones.
+
+`enabled` is read when the container is built; `active` is the runtime switch, so one image traces its caches where an environment variable says so (the pools are decorated either way, and record nothing while it is false).
 
 Nothing is recorded, and nothing timed, while the trace is not recording (an unsampled request).
