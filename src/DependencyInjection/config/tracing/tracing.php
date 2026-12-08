@@ -14,6 +14,7 @@ use Instrumentation\Tracing\Bridge\Sampling\TogglableSampler;
 use Instrumentation\Tracing\Bridge\Serializer\Normalizer\ErrorNormalizer;
 use Instrumentation\Tracing\Bridge\TraceUrlGeneratorInterface;
 use Instrumentation\Tracing\Bridge\Twig\Extension\TracingExtension;
+use Instrumentation\Tracing\Processor\SpanProcessorChain;
 use OpenTelemetry\API\Trace\TracerProviderInterface;
 use OpenTelemetry\SDK\Common\Attribute\AttributesFactory;
 use OpenTelemetry\SDK\Common\Attribute\AttributesFactoryInterface;
@@ -38,6 +39,7 @@ use Symfony\Component\Serializer\Serializer;
 
 use function Symfony\Component\DependencyInjection\Loader\Configurator\param;
 use function Symfony\Component\DependencyInjection\Loader\Configurator\service;
+use function Symfony\Component\DependencyInjection\Loader\Configurator\tagged_iterator;
 
 return static function (ContainerConfigurator $container) {
     $container->services()
@@ -68,6 +70,11 @@ return static function (ContainerConfigurator $container) {
         ->factory([service(SpanProcessorFactory::class), 'create'])
         ->args([service(SpanExporterInterface::class)])
 
+        // What the tracer provider runs: the processors tagged `instrumentation.span_processor`, then the exporting one.
+        ->set('instrumentation.tracing.span_processors', SpanProcessorInterface::class)
+        ->factory([SpanProcessorChain::class, 'create'])
+        ->args([service(SpanProcessorInterface::class), tagged_iterator('instrumentation.span_processor')])
+
         ->set(SpanLimitsBuilder::class)
 
         ->set(SpanLimits::class)
@@ -86,7 +93,7 @@ return static function (ContainerConfigurator $container) {
 
         ->set(TracerProviderInterface::class, TracerProvider::class)
         ->args([
-            [service(SpanProcessorInterface::class)],
+            [service('instrumentation.tracing.span_processors')],
             service(SamplerInterface::class),
             service(ResourceInfo::class),
             service(SpanLimits::class),

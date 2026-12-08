@@ -191,6 +191,9 @@ per request would be one OTLP call per request: the meter provider is flushed on
 then at most once per `metrics.request.flush_interval` seconds (requires `metrics.request.enabled`).
 An idle worker keeps its last metrics until its next request or its shutdown.
 
+Span processors: the services tagged `instrumentation.span_processor` (`OpenTelemetry\SDK\Trace\SpanProcessorInterface`) run before the
+exporting one, so an application can set, when a span starts, an attribute a backend reads (its own name for an operation, say).
+
 The tracer and logger providers are also flushed on `kernel.reset` (between two requests of a worker,
 after each Messenger message and when a test kernel shuts down).
 
