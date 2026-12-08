@@ -123,4 +123,31 @@ final class ContentRecorderTest extends TestCase
         $this->assertCount(2, json_decode((new ContentRecorder())->output($result)['gen_ai.output.messages'], true));
         $this->assertSame(['stop', 'stop'], ContentRecorder::finishReasons($result));
     }
+
+    public function testWhatIsExcludedIsLeftOut(): void
+    {
+        $call = new ToolCall('call_1', 'weather', ['city' => 'Lisbon']);
+        $bag = new MessageBag(Message::forSystem('Secret.'), Message::ofUser('Weather?'), Message::ofAssistant(new ToolCallResult([$call])), Message::ofToolCall($call, '18C'));
+
+        $attributes = (new ContentRecorder(exclude: ['system_instructions', 'tool_arguments', 'tool_results']))->input($bag);
+
+        $this->assertArrayNotHasKey('gen_ai.system_instructions', $attributes);
+        $messages = json_decode($attributes['gen_ai.input.messages'], true);
+        $this->assertSame(['type' => 'tool_call', 'id' => 'call_1', 'name' => 'weather'], $messages[1]['parts'][0]);
+        $this->assertSame('[left out]', $messages[2]['parts'][0]['response']);
+    }
+
+    public function testNoArgumentIsAnObjectAndAResultOfAnUnknownKindIsNotInvented(): void
+    {
+        $recorder = new ContentRecorder();
+
+        $call = $recorder->output(new ToolCallResult([new ToolCall('c', 'now', [])]))['gen_ai.output.messages'];
+        $this->assertStringContainsString('"arguments":{}', $call);
+
+        $stream = new \Symfony\AI\Platform\Result\StreamResult((static function () {
+            yield 'a';
+        })());
+        $this->assertSame([], $recorder->output($stream));
+        $this->assertSame([], ContentRecorder::finishReasons($stream));
+    }
 }

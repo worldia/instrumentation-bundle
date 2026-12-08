@@ -22,7 +22,7 @@ use function Symfony\Component\DependencyInjection\Loader\Configurator\service;
 return static function (ContainerConfigurator $container) {
     $container->services()
         ->set(ContentRecorder::class)
-        ->args([param('tracing.ai.content.capture'), param('tracing.ai.content.max_length'), service(OnDemandTrigger::class)->nullOnInvalid()])
+        ->args([param('tracing.ai.content.capture'), param('tracing.ai.content.max_length'), service(OnDemandTrigger::class)->nullOnInvalid(), param('tracing.ai.content.exclude')])
         ->set(TracingPlatform::class)
         ->abstract()
         // Explicit class: the container must never load the decorator that does not match the

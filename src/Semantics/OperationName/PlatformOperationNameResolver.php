@@ -27,7 +27,11 @@ class PlatformOperationNameResolver implements PlatformOperationNameResolverInte
         }
 
         $capabilities = $modelInstance?->getCapabilities() ?? [];
-        if (\in_array(Capability::EMBEDDINGS, $capabilities, true)) {
+        // A catalog that does not know the model (the fallback one) says it can do everything: that is not what it does.
+        if (\count(array_unique($capabilities, \SORT_REGULAR)) >= \count(Capability::cases())) {
+            return 'chat';
+        }
+        if (\in_array(Capability::EMBEDDINGS, $capabilities, true) && !\in_array(Capability::OUTPUT_TEXT, $capabilities, true)) {
             return 'embeddings';
         }
         if ([] !== array_filter($capabilities, static fn (Capability $c): bool => \in_array($c, [Capability::OUTPUT_IMAGE, Capability::OUTPUT_AUDIO, Capability::TEXT_TO_IMAGE, Capability::TEXT_TO_SPEECH], true)) && !\in_array(Capability::OUTPUT_TEXT, $capabilities, true)) {

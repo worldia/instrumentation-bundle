@@ -51,5 +51,6 @@ class PlatformOperationNameResolverTest extends TestCase
         $this->assertSame('embeddings', $resolver->getOperationName('e', [], new Model('e', [Capability::EMBEDDINGS])));
         $this->assertSame('generate_content', $resolver->getOperationName('i', [], new Model('i', [Capability::OUTPUT_IMAGE])));
         $this->assertSame('chat', $resolver->getOperationName('c', [], new Model('c', [Capability::OUTPUT_TEXT, Capability::OUTPUT_IMAGE])));
+        $this->assertSame('chat', $resolver->getOperationName('u', [], new Model('u', Capability::cases())), 'a catalog that knows nothing of the model says it can do everything');
     }
 }

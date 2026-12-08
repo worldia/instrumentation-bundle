@@ -52,7 +52,10 @@ final class TracingResultConverter implements ResultConverterInterface
     private function recordResult(ResultInterface $result): void
     {
         try {
-            $this->span->setAttribute('gen_ai.response.finish_reasons', ContentRecorder::finishReasons($result));
+            $reasons = ContentRecorder::finishReasons($result);
+            if ([] !== $reasons) {
+                $this->span->setAttribute('gen_ai.response.finish_reasons', $reasons);
+            }
             if (null !== $this->content) {
                 foreach ($this->content->output($result) as $attribute => $value) {
                     $this->span->setAttribute($attribute, $value);

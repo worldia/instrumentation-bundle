@@ -53,6 +53,8 @@ final class ContentRecorder
         private readonly string $capture = self::CAPTURE_OFF,
         private readonly int $maxLength = 4000,
         private readonly OnDemandTrigger|null $onDemand = null,
+        /** @var list<string> what is left out: `system_instructions`, `tool_arguments`, `tool_results`, `reasoning` */
+        private readonly array $exclude = [],
     ) {
     }
 
@@ -75,6 +77,9 @@ final class ContentRecorder
         if ($input instanceof MessageBag) {
             foreach ($input->getMessages() as $message) {
                 if ($message instanceof SystemMessage) {
+                    if ($this->excludes('system_instructions')) {
+                        continue;
+                    }
                     $system[] = ['type' => 'text', 'content' => $this->cut((string) $message->getContent())];
                     continue;
                 }
@@ -87,7 +92,7 @@ final class ContentRecorder
                 $messages[] = ['role' => 'user', 'parts' => [['type' => 'text', 'content' => $this->cut(\is_string($item) ? $item : '['.get_debug_type($item).']')]]];
             }
         } else {
-            $messages[] = ['role' => 'user', 'parts' => [['type' => 'blob', 'modality' => get_debug_type($input)]]];
+            $messages[] = ['role' => 'user', 'parts' => [['type' => 'unsupported']]];
         }
 
         $attributes = ['gen_ai.input.messages' => $this->encode($messages)];
@@ -103,24 +108,30 @@ final class ContentRecorder
      */
     public function output(ResultInterface $result): array
     {
-        return ['gen_ai.output.messages' => $this->encode($this->outputMessages($result))];
+        $messages = $this->outputMessages($result);
+
+        return [] === $messages ? [] : ['gen_ai.output.messages' => $this->encode($messages)];
     }
 
     /**
-     * Why the model stopped, as far as the kind of result says: `tool_call` for a call of a tool, `stop` for an answer.
+     * Why the model stopped, as far as the kind of result says: `tool_call` for a call of a tool, `stop` for an answer; none for a result
+     * that is neither (a stream, a binary, a reasoning): the platform does not say why those ended.
      *
      * @return list<string>
      */
     public static function finishReasons(ResultInterface $result): array
     {
         if ($result instanceof ChoiceResult) {
-            return array_values(array_map(static fn (ResultInterface $choice): string => self::finishReasons($choice)[0], $result->getContent()));
+            return array_merge(...array_map(self::finishReasons(...), $result->getContent()));
         }
         if ($result instanceof MultiPartResult) {
             return [null !== $result->asToolCallResult() ? 'tool_call' : 'stop'];
         }
+        if ($result instanceof ToolCallResult) {
+            return ['tool_call'];
+        }
 
-        return [$result instanceof ToolCallResult ? 'tool_call' : 'stop'];
+        return $result instanceof TextResult || $result instanceof ObjectResult ? ['stop'] : [];
     }
 
     /**
@@ -132,7 +143,12 @@ final class ContentRecorder
             return array_merge(...array_map($this->outputMessages(...), $result->getContent()));
         }
 
-        return [['role' => 'assistant', 'parts' => $this->resultParts($result), 'finish_reason' => self::finishReasons($result)[0]]];
+        $reasons = self::finishReasons($result);
+        if ([] === $reasons) {
+            return [];
+        }
+
+        return [['role' => 'assistant', 'parts' => $this->resultParts($result), 'finish_reason' => $reasons[0]]];
     }
 
     /**
@@ -153,8 +169,8 @@ final class ContentRecorder
             return array_merge(...array_map($this->resultParts(...), $result->getContent()));
         }
 
-        // A stream is not read here (it would be consumed): it, and any other kind of result, is named.
-        return [['type' => 'blob', 'modality' => (new \ReflectionClass($result))->getShortName()]];
+        // A stream is not read here (it would be consumed), and nothing else is known: no part.
+        return [];
     }
 
     /**
@@ -163,7 +179,7 @@ final class ContentRecorder
     private function messageParts(MessageInterface $message): array
     {
         if ($message instanceof ToolCallMessage) {
-            return [['type' => 'tool_call_response', 'id' => $message->getToolCall()->getId(), 'response' => $this->cut((string) $message->asText())]];
+            return [['type' => 'tool_call_response', 'id' => $message->getToolCall()->getId(), 'response' => $this->excludes('tool_results') ? '[left out]' : $this->cut((string) $message->asText())]];
         }
 
         $content = $message->getContent();
@@ -173,18 +189,19 @@ final class ContentRecorder
                 \is_string($item) => ['type' => 'text', 'content' => $this->cut($item)],
                 $item instanceof Text => ['type' => 'text', 'content' => $this->cut($item->getText())],
                 $item instanceof ToolCall => $this->toolCallPart($item),
-                $item instanceof Thinking => ['type' => 'reasoning', 'content' => $this->cut($item->getContent())],
-                $item instanceof ContentInterface => ['type' => 'blob', 'modality' => $this->modality($item)],
+                $item instanceof Thinking => $this->excludes('reasoning') ? null : ['type' => 'reasoning', 'content' => $this->cut($item->getContent())],
+                $item instanceof ContentInterface => $this->nonText($item),
                 default => null,
             };
         }
-        if ($message instanceof AssistantMessage && $message->hasToolCalls()) {
+        // The calls are in the content already, or only in the message's own list.
+        if ($message instanceof AssistantMessage && $message->hasToolCalls() && [] === array_filter($parts, static fn (mixed $part): bool => \is_array($part) && 'tool_call' === $part['type'])) {
             foreach ($message->getToolCalls() as $call) {
                 $parts[] = $this->toolCallPart($call);
             }
         }
 
-        return array_values(array_unique(array_filter($parts), \SORT_REGULAR));
+        return array_values(array_filter($parts));
     }
 
     /**
@@ -192,25 +209,37 @@ final class ContentRecorder
      */
     private function toolCallPart(ToolCall $call): array
     {
-        $arguments = (string) json_encode($call->getArguments(), \JSON_UNESCAPED_UNICODE | \JSON_UNESCAPED_SLASHES | \JSON_PARTIAL_OUTPUT_ON_ERROR);
+        $part = ['type' => 'tool_call', 'id' => $call->getId(), 'name' => $call->getName()];
+        if ($this->excludes('tool_arguments')) {
+            return $part;
+        }
 
-        return [
-            'type' => 'tool_call',
-            'id' => $call->getId(),
-            'name' => $call->getName(),
-            'arguments' => \strlen($arguments) > $this->maxLength ? $this->cut($arguments) : $call->getArguments(),
-        ];
+        $arguments = (string) json_encode($call->getArguments(), \JSON_UNESCAPED_UNICODE | \JSON_UNESCAPED_SLASHES | \JSON_PARTIAL_OUTPUT_ON_ERROR);
+        // An object, as the conventions say, even with no argument; a long one is a (cut) string.
+        $part['arguments'] = \strlen($arguments) > $this->maxLength ? $this->cut($arguments) : (object) $call->getArguments();
+
+        return $part;
     }
 
-    private function modality(ContentInterface $content): string
+    /**
+     * A content that is not text, named: the conventions' modality (image, audio, video) where it has one.
+     *
+     * @return array<string, string>
+     */
+    private function nonText(ContentInterface $content): array
     {
         return match (true) {
-            $content instanceof Image, $content instanceof ImageUrl => 'image',
-            $content instanceof Audio => 'audio',
-            $content instanceof Video => 'video',
-            $content instanceof Document, $content instanceof DocumentUrl, $content instanceof File => 'file',
-            default => (new \ReflectionClass($content))->getShortName(),
+            $content instanceof Image, $content instanceof ImageUrl => ['type' => 'blob', 'modality' => 'image'],
+            $content instanceof Audio => ['type' => 'blob', 'modality' => 'audio'],
+            $content instanceof Video => ['type' => 'blob', 'modality' => 'video'],
+            $content instanceof Document, $content instanceof DocumentUrl, $content instanceof File => ['type' => 'file'],
+            default => ['type' => 'unsupported'],
         };
+    }
+
+    private function excludes(string $what): bool
+    {
+        return \in_array($what, $this->exclude, true);
     }
 
     private function role(MessageInterface $message): string
