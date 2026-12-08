@@ -12,6 +12,8 @@ namespace Instrumentation;
 use OpenTelemetry\API\Logs\LoggerProviderInterface;
 use OpenTelemetry\API\Metrics\MeterProviderInterface;
 use OpenTelemetry\API\Trace\TracerProviderInterface;
+use Symfony\Component\DependencyInjection\Compiler\PassConfig;
+use Symfony\Component\DependencyInjection\ContainerBuilder;
 use Symfony\Component\HttpKernel\Bundle\Bundle;
 
 class InstrumentationBundle extends Bundle
@@ -24,6 +26,13 @@ class InstrumentationBundle extends Bundle
     public function getContainerExtensionClass(): string
     {
         return DependencyInjection\Extension::class;
+    }
+
+    public function build(ContainerBuilder $container): void
+    {
+        // With the other recorder of the cache pools (the profiler's): once the pools are what they will be, and the services resetter has
+        // been made.
+        $container->addCompilerPass(new DependencyInjection\CompilerPass\CacheTracingCompilerPass(), PassConfig::TYPE_BEFORE_REMOVING);
     }
 
     public function boot(): void

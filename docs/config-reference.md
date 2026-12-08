@@ -80,6 +80,15 @@ instrumentation:
     http:
       enabled: true
       propagate_by_default: true
+    # The cache pools (cache.app, cache.system and the application's own): what is asked of them, as spans and as counts on the request, command or message. Off by default; needs symfony/cache. See docs/tracing/cache.md.
+    cache:
+      enabled: false
+      # The pools to trace, by name (the `cache.pool` tag's name, else the service id); every pool when empty.
+      pools: []
+      # The shortest operation (ms) that is a span of its own, 0: every operation is one. Every operation is counted either way.
+      min_duration_ms: 5
+      # A miss is a span whatever its duration.
+      misses_are_spans: true
     doctrine:
       instrumentation: false
       propagation: false

@@ -1,0 +1,46 @@
+# Trace the cache pools
+
+Off by default. With `tracing.cache.enabled`, every cache pool of the container (the services tagged `cache.pool`: `cache.app`,
+`cache.system` and the application's own) is decorated with a recorder, and what is asked of it is traced. It needs `symfony/cache`.
+
+```yaml
+instrumentation:
+  tracing:
+    cache:
+      enabled: true
+      pools: []             # by name; every pool when empty
+      min_duration_ms: 5    # the shortest operation that is a span of its own
+      misses_are_spans: true
+```
+
+## What is traced
+
+A request, command or message runs hundreds of cache operations, and a span for each is unbounded (the same trap as one span per
+database statement). So every operation is **counted** on the main span, and only some are **spans**:
+
+| On the main span | |
+| --- | --- |
+| `cache.operations.count` | operations made |
+| `cache.hits`, `cache.misses` | reads that found, or did not find, their item |
+| `cache.operations.spans` | how many of them are spans |
+
+An operation is a span when it lasted at least `min_duration_ms` or, with `misses_are_spans` (the default), when it is a miss. A
+`get` with a callback is a miss when the callback ran, and then lasts as long as it did. Set `min_duration_ms: 0` to make every
+operation a span, for a short time and a narrow `pools`.
+
+A span is named `<operation> <pool>` (`get cache.app`), is a client span started when the operation was, and has:
+
+| Attribute | |
+| --- | --- |
+| `cache.pool` | the pool's name |
+| `cache.operation.name` | `get`, `has`, `put`, `delete`, `clear` or `invalidate_tags` |
+| `cache.key` | the key, for an operation on one |
+| `cache.key.count` | how many, for an operation on several |
+| `cache.hit` | whether a read of one key found it |
+| `cache.hit.count`, `cache.miss.count` | the same, for a read of several keys, once its items have been read |
+
+OpenTelemetry has no convention for a cache; these names are this bundle's, chosen as the cache views of the tracing backends read
+them (Sentry's Backend > Caches lists spans by operation and reads `cache.hit` and `cache.key`). A backend that wants its own
+attributes maps these ones.
+
+Nothing is recorded, and nothing timed, while the trace is not recording (an unsampled request).
