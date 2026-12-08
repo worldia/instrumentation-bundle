@@ -38,6 +38,8 @@ final class CacheTracingTest extends KernelTestCase
         $this->assertSame('v', $app->get('k', static fn (): string => 'v'));
         $this->assertSame('v', $app->get('k', static fn (): string => 'other'));
 
+        $this->assertNotInstanceOf(TracingAdapter::class, $container->get('cache.system'), 'an excluded pool is not decorated');
+
         $container->get('services_resetter')->reset();
     }
 }

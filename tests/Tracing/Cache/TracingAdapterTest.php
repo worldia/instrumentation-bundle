@@ -58,7 +58,7 @@ final class TracingAdapterTest extends TestCase
 
     public function testOnlyTheMissesAndTheSlowOperationsAreSpansAllAreCounted(): void
     {
-        $cache = $this->adapter(minDurationMs: 50);
+        $cache = $this->adapter(minDurationMs: 50, missesAreSpans: true);
         $main = $this->mainSpan('request');
 
         $cache->get('k', static fn (): string => 'v'); // a miss: a span
@@ -129,9 +129,9 @@ final class TracingAdapterTest extends TestCase
         $this->assertSame([], $this->exporter->getSpans());
     }
 
-    private function adapter(int $minDurationMs = 0): TracingAdapter
+    private function adapter(int $minDurationMs = 0, bool $missesAreSpans = false): TracingAdapter
     {
-        return new TracingAdapter(new ArrayAdapter(), 'app', $this->provider, new CacheTally($this->mainSpanContext, $minDurationMs));
+        return new TracingAdapter(new ArrayAdapter(), 'app', $this->provider, new CacheTally($this->mainSpanContext, $minDurationMs, $missesAreSpans));
     }
 
     private function mainSpan(string $name): SpanInterface
@@ -218,5 +218,27 @@ final class TracingAdapterTest extends TestCase
 
         $this->assertArrayNotHasKey('get app', $this->spans());
         $this->assertNull($this->spans()['request'][0]->getAttributes()->get('cache.operations.count'));
+    }
+
+    public function testByDefaultOnlyTheSlowOperationsAreSpansAMissIsOnlyCounted(): void
+    {
+        $cache = $this->adapter(minDurationMs: 50);
+        $main = $this->mainSpan('request');
+
+        $cache->get('k', static fn (): string => 'v'); // a fast miss
+        $cache->get('k', static fn (): string => 'v'); // a fast hit
+        $cache->get('slow', static function (): string {
+            usleep(60_000);
+
+            return 'v';
+        }); // a miss that computes: slow enough to be a span
+        $main->end();
+
+        $spans = $this->spans();
+        $this->assertCount(1, $spans['get app'], 'only the slow one');
+        $this->assertSame('slow', $spans['get app'][0]->getAttributes()->get('cache.key'));
+        $request = $spans['request'][0]->getAttributes();
+        $this->assertSame(3, $request->get('cache.operations.count'));
+        $this->assertSame(2, $request->get('cache.misses'));
     }
 }

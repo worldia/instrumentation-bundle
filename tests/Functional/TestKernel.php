@@ -107,7 +107,7 @@ final class TestKernel extends Kernel
                 'enabled' => true,
                 'redacted_query_parameters' => ['appid'],
                 'ai' => ['enabled' => true],
-                'cache' => ['enabled' => true, 'min_duration_ms' => 0],
+                'cache' => ['enabled' => true, 'min_duration_ms' => 0, 'exclude' => ['cache.system']],
             ],
             'metrics' => [
                 'enabled' => true,

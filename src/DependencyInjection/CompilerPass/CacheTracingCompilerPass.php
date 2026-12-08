@@ -34,6 +34,8 @@ final class CacheTracingCompilerPass implements CompilerPassInterface
 
         /** @var list<string> $only */
         $only = $container->getParameter('tracing.cache.pools');
+        /** @var list<string> $excluded */
+        $excluded = $container->hasParameter('tracing.cache.exclude') ? $container->getParameter('tracing.cache.exclude') : [];
 
         foreach ($container->findTaggedServiceIds('cache.pool') as $id => $tags) {
             $definition = $container->getDefinition($id);
@@ -43,6 +45,9 @@ final class CacheTracingCompilerPass implements CompilerPassInterface
 
             $name = $tags[0]['name'] ?? $id;
             if ([] !== $only && !\in_array($name, $only, true) && !\in_array($id, $only, true)) {
+                continue;
+            }
+            if (\in_array($name, $excluded, true) || \in_array($id, $excluded, true)) {
                 continue;
             }
 
