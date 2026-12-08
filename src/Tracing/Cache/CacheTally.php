@@ -14,8 +14,8 @@ use Instrumentation\Tracing\Bridge\MainSpanContextInterface;
 /**
  * What a request, command or message asked of its caches, counted on its main span (`cache.operations.count`, `cache.hits`,
  * `cache.misses`, `cache.operations.spans`), and which operations are spans of their own: a request runs hundreds of them, so a span
- * per operation is unbounded (see the Doctrine tally). A miss is a span whatever its duration, as is an operation at least as slow
- * as the minimum; the others are only counted.
+ * per operation is unbounded (see the Doctrine tally). An operation at least as slow as the minimum is a span (a miss that computes something is), as is any miss when asked;
+ * the others are only counted.
  *
  * One tally serves every pool of the container; it follows the main span, so a pool that outlives a request in a long-lived worker
  * starts a new count for the next one.
@@ -33,7 +33,7 @@ final class CacheTally
     public function __construct(
         private readonly MainSpanContextInterface $mainSpanContext,
         int $minDurationMs = 0,
-        private readonly bool $missesAreSpans = true,
+        private readonly bool $missesAreSpans = false,
         private readonly bool $active = true,
     ) {
         $this->minDurationNs = max(0, $minDurationMs) * 1_000_000;

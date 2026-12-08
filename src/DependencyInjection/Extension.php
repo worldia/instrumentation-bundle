@@ -177,6 +177,7 @@ class Extension extends BaseExtension implements CompilerPassInterface, PrependE
         if ($this->isConfigEnabled($container, $config['cache'])) {
             $container->setParameter('tracing.cache.active', $config['cache']['active']);
             $container->setParameter('tracing.cache.pools', $config['cache']['pools']);
+            $container->setParameter('tracing.cache.exclude', $config['cache']['exclude']);
             $container->setParameter('tracing.cache.min_duration_ms', $config['cache']['min_duration_ms']);
             $container->setParameter('tracing.cache.misses_are_spans', $config['cache']['misses_are_spans']);
         }

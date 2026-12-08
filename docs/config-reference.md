@@ -101,8 +101,10 @@ instrumentation:
       pools: []
       # The shortest operation (ms) that is a span of its own, 0: every operation is one. Every operation is counted either way.
       min_duration_ms: 5
-      # A miss is a span whatever its duration.
-      misses_are_spans: true
+      # Pools not traced at all, by name or service id (not decorated, not counted).
+      exclude: []
+      # A miss is a span whatever its duration; off: an operation is a span from min_duration_ms, as a database statement is.
+      misses_are_spans: false
     doctrine:
       instrumentation: false
       propagation: false
