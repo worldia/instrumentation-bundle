@@ -11,6 +11,7 @@ namespace Tests\Instrumentation\Semantics\Attribute;
 
 use Instrumentation\Semantics\Attribute\ServerRequestAttributeProvider;
 use Instrumentation\Semantics\Attribute\ServerRequestAttributeProviderInterface;
+use Instrumentation\Semantics\OperationName\RoutePath\RoutePathResolverInterface;
 use Instrumentation\Semantics\Url\UrlSanitizer;
 use PHPUnit\Framework\TestCase;
 use Symfony\Component\HttpFoundation\Request;
@@ -87,14 +88,29 @@ class ServerRequestAttributeProviderTest extends TestCase
         $this->assertEquals('PATCH', $attributes['http.request.method']);
     }
 
-    public function testItSetsHttpRoute(): void
+    public function testItSetsTheHttpRouteAsTheRoutesTemplateAndKeepsItsName(): void
+    {
+        $request = Request::create('/trips/42');
+        $request->attributes->set('_route', 'some_route_name');
+        $resolver = $this->createStub(RoutePathResolverInterface::class);
+        $resolver->method('resolve')->willReturnMap([['some_route_name', '/trips/{id}']]);
+
+        $attributes = (new ServerRequestAttributeProvider(routePathResolver: $resolver))->getAttributes($request);
+
+        $this->assertSame('/trips/{id}', $attributes['http.route'], 'the template, as the conventions say, not Symfony\'s name for the route');
+        $this->assertSame('some_route_name', $attributes['symfony.route.name']);
+    }
+
+    public function testThereIsNoHttpRouteWhereTheTemplateIsUnknown(): void
     {
         $request = Request::create('/');
         $request->attributes->set('_route', 'some_route_name');
 
         $attributes = (new ServerRequestAttributeProvider())->getAttributes($request);
 
-        $this->assertEquals('some_route_name', $attributes['http.route']);
+        $this->assertArrayNotHasKey('http.route', $attributes);
+        $this->assertSame('some_route_name', $attributes['symfony.route.name']);
+        $this->assertArrayNotHasKey('http.route', (new ServerRequestAttributeProvider())->getAttributes(Request::create('/no-route')), 'an unmatched request has none');
     }
 
     public function testItSetsUserAgentOriginal(): void
