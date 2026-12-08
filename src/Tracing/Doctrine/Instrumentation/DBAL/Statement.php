@@ -21,7 +21,8 @@ class Statement extends AbstractStatementMiddleware
 {
     use TracerAwareTrait;
 
-    private const OP_STMT_EXECUTE = 'db.statement.execute';
+    /** @var array<string,string>|null */
+    private array|null $spanAttributes = null;
 
     /**
      * @param array<string,string>                          $attributes
@@ -53,10 +54,10 @@ class Statement extends AbstractStatementMiddleware
         $capturing = true === $this->tally?->capturing();
         $startedAt = $capturing ? hrtime(true) : 0;
         $span = $this->getTracer()
-            ->spanBuilder(self::OP_STMT_EXECUTE)
+            ->spanBuilder(StatementAttributes::spanName($this->spanAttributes(), $this->attributes))
             ->setSpanKind(SpanKind::KIND_CLIENT)
             ->setParent($this->parentContext())
-            ->setAttributes($this->attributes)
+            ->setAttributes($this->spanAttributes())
             ->startSpan();
 
         if ($this->logSql) {
@@ -96,10 +97,10 @@ class Statement extends AbstractStatementMiddleware
 
             if ($spanned) {
                 $span = $this->getTracer()
-                    ->spanBuilder(self::OP_STMT_EXECUTE)
+                    ->spanBuilder(StatementAttributes::spanName($this->spanAttributes(), $this->attributes))
                     ->setSpanKind(SpanKind::KIND_CLIENT)
                     ->setParent($this->parentContext())
-                    ->setAttributes($this->attributes)
+                    ->setAttributes($this->spanAttributes())
                     ->setStartTimestamp($startedAtNs)
                     ->startSpan();
                 if ($this->logSql) {
@@ -108,6 +109,16 @@ class Statement extends AbstractStatementMiddleware
                 $span->end($startedAtNs + $durationNs);
             }
         }
+    }
+
+    /**
+     * The span's attributes: the connection's and the statement's own, described once however often it runs.
+     *
+     * @return array<string,string>
+     */
+    private function spanAttributes(): array
+    {
+        return $this->spanAttributes ??= $this->attributes + StatementAttributes::of($this->sqlQuery, true);
     }
 
     private function parentContext(): ContextInterface
