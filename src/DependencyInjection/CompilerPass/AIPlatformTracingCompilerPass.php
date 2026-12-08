@@ -11,6 +11,7 @@ namespace Instrumentation\DependencyInjection\CompilerPass;
 
 use Instrumentation\Semantics\Attribute\PlatformAttributeProviderInterface;
 use Instrumentation\Semantics\OperationName\PlatformOperationNameResolverInterface;
+use Instrumentation\Tracing\AI\Platform\ContentRecorder;
 use Instrumentation\Tracing\AI\Platform\TracingPlatform;
 use Instrumentation\Tracing\AI\Sampling\OperationNameVoter;
 use OpenTelemetry\API\Trace\TracerProviderInterface;
@@ -40,6 +41,7 @@ final class AIPlatformTracingCompilerPass implements CompilerPassInterface
                     new Reference(PlatformAttributeProviderInterface::class),
                     $system,
                     new Definition(OperationNameVoter::class, [$blacklist]),
+                    new Reference(ContentRecorder::class, ContainerBuilder::NULL_ON_INVALID_REFERENCE),
                 ]);
 
             $container->setDefinition('instrumentation.tracing.ai.platform.'.$system, $definition);

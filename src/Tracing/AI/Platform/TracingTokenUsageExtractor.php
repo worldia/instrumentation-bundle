@@ -42,6 +42,17 @@ final class TracingTokenUsageExtractor implements TokenUsageExtractorInterface
             if (null !== $tokenUsage->getCompletionTokens()) {
                 $this->span->setAttribute(TraceAttributes::GEN_AI_USAGE_OUTPUT_TOKENS, $tokenUsage->getCompletionTokens());
             }
+            // What the provider says it answered with, and the parts of the usage the conventions name.
+            foreach ([
+                TraceAttributes::GEN_AI_RESPONSE_MODEL => $tokenUsage->getModel(),
+                'gen_ai.usage.cache_read.input_tokens' => $tokenUsage->getCacheReadTokens() ?? $tokenUsage->getCachedTokens(),
+                'gen_ai.usage.cache_creation.input_tokens' => $tokenUsage->getCacheCreationTokens(),
+                'gen_ai.usage.reasoning.output_tokens' => $tokenUsage->getThinkingTokens(),
+            ] as $attribute => $value) {
+                if (null !== $value) {
+                    $this->span->setAttribute($attribute, $value);
+                }
+            }
 
             return $tokenUsage;
         } finally {
