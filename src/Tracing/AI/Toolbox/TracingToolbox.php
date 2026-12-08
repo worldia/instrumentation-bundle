@@ -71,9 +71,7 @@ final class TracingToolbox implements ToolboxInterface
         try {
             $result = $this->toolbox->execute($toolCall);
             $span->setStatus(StatusCode::STATUS_OK);
-            foreach ($content?->toolResult($result->getResult()) ?? [] as $attribute => $value) {
-                $span->setAttribute($attribute, $value);
-            }
+            $this->recordResult($span, $content, $result);
 
             return $result;
         } catch (\Throwable $e) {
@@ -83,6 +81,18 @@ final class TracingToolbox implements ToolboxInterface
             throw $e;
         } finally {
             $span->end();
+        }
+    }
+
+    /** What the tool returned, on its span: never an error of the tool (it has run, whatever the capture does). */
+    private function recordResult(\OpenTelemetry\API\Trace\SpanInterface $span, ContentRecorder|null $content, ToolResult $result): void
+    {
+        try {
+            foreach ($content?->toolResult($result->getResult()) ?? [] as $attribute => $value) {
+                $span->setAttribute($attribute, $value);
+            }
+        } catch (\Throwable) {
+            // the result left out of the span
         }
     }
 }

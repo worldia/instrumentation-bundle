@@ -57,7 +57,7 @@ final class GenAiSpans
         $span = $this->getTracer()
             ->spanBuilder('execute_tool '.$name) // @phpstan-ignore-line
             ->setSpanKind(SpanKind::KIND_INTERNAL)
-            ->setParent(null === $parent ? Context::getCurrent() : $parent->storeInContext(Context::getCurrent()))
+            ->setParent($parent?->storeInContext(Context::getCurrent()) ?? Context::getCurrent())
             ->setAttributes(['gen_ai.operation.name' => 'execute_tool', 'gen_ai.tool.name' => $name, 'gen_ai.tool.call.id' => $callId, 'gen_ai.tool.type' => 'function'] + $attributes)
             ->startSpan();
 
@@ -76,8 +76,13 @@ final class GenAiSpans
         if ($span->isRecording()) {
             if (null !== $error) {
                 $span->setAttribute('error.type', $error::class);
-                $span->recordException($error);
-                $span->setStatus(StatusCode::STATUS_ERROR, $error->getMessage());
+                // The message and the trace of an exception can hold the call's arguments (a query's bound values): only where the content is captured.
+                if (true === $this->content?->capturing()) {
+                    $span->recordException($error);
+                    $span->setStatus(StatusCode::STATUS_ERROR, $error->getMessage());
+                } else {
+                    $span->setStatus(StatusCode::STATUS_ERROR);
+                }
             } elseif (true === $this->content?->capturing() && null !== $result) {
                 foreach ($this->content->toolResult($result) as $attribute => $value) {
                     $span->setAttribute($attribute, $value);

@@ -29,7 +29,6 @@ return static function (ContainerConfigurator $container) {
         ->set(GenAiSpans::class)
         ->args([service(TracerProviderInterface::class), service(ContentRecorder::class)->nullOnInvalid()])
         ->public()
-
         ->set(TracingPlatform::class)
         ->abstract()
         // Explicit class: the container must never load the decorator that does not match the

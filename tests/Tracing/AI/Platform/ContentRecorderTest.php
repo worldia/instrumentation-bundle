@@ -150,4 +150,36 @@ final class ContentRecorderTest extends TestCase
         $this->assertSame([], $recorder->output($stream));
         $this->assertSame([], ContentRecorder::finishReasons($stream));
     }
+
+    public function testAToolResultIsBoundedWhateverItIs(): void
+    {
+        $recorder = new ContentRecorder(maxLength: 200);
+        $huge = array_fill(0, 100_000, ['nested' => ['a' => ['b' => ['c' => ['d' => ['e' => 'too deep']]]]]]);
+
+        $result = $recorder->toolResult($huge)['gen_ai.tool.call.result'];
+
+        $this->assertLessThanOrEqual(203, mb_strlen($result), 'cut at max_length');
+        $this->assertStringContainsString('"0":', $result);
+
+        $full = (new ContentRecorder(maxLength: 100_000))->toolResult($huge)['gen_ai.tool.call.result'];
+        $this->assertStringContainsString('"...":"99950 more"', $full, 'a list keeps its first entries');
+        $this->assertStringContainsString('"[...]"', $full, 'nesting stops');
+    }
+
+    public function testAnObjectIsItsClassNeverItsProperties(): void
+    {
+        $object = new class implements \JsonSerializable {
+            public string $secret = 'token-123';
+
+            public function jsonSerialize(): never
+            {
+                throw new \LogicException('would reach the database');
+            }
+        };
+
+        $result = (new ContentRecorder())->toolResult(['entity' => $object, 'ok' => 1])['gen_ai.tool.call.result'];
+
+        $this->assertStringContainsString('"entity":"[JsonSerializable@anonymous]"', $result);
+        $this->assertStringNotContainsString('token-123', $result);
+    }
 }

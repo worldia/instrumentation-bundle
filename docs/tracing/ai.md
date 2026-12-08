@@ -58,8 +58,10 @@ An image, an audio or a document is named (`{"type":"blob","modality":"image"}`)
 
 An `ai.agent` service is wrapped in an `invoke_agent {name}` span and its `ai.toolbox` in an `execute_tool {name}` span for each tool call
 (`gen_ai.tool.name`, `gen_ai.tool.call.id`). Where the content is captured, a tool's arguments and its result are on its span
-(`gen_ai.tool.call.arguments`, `gen_ai.tool.call.result`, cut at `max_length`; `exclude` leaves them out with `tool_arguments` and
-`tool_results`).
+(`gen_ai.tool.call.arguments`, `gen_ai.tool.call.result`; `exclude` leaves them out with `tool_arguments` and `tool_results`). The work is
+bounded whatever a tool returns: a text is cut at `max_length`, a list or map keeps its first 50 entries, nesting stops at 6 levels, and an
+object is its class (its properties are not read, a `JsonSerializable` is not called). An exception of a tool keeps its message and trace off
+the span unless the content is captured (they can hold the call's arguments).
 
 Code that runs an agent loop itself (a runner that builds its toolbox for each run, which the decorations cannot reach) uses the `GenAiSpans`
 service for the same spans: `startAgent($name)` around the run, `startTool($name, $callId, $arguments, parent: $span)` and `endTool($span,

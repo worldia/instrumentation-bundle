@@ -79,4 +79,16 @@ final class GenAiSpansTest extends TestCase
         $this->assertSame(StatusCode::STATUS_ERROR, $this->spans[0]->getStatus()->getCode());
         $this->assertSame(\RuntimeException::class, $this->spans[0]->getAttributes()->get('error.type'));
     }
+
+    public function testAFailureKeepsItsMessageOutOfTheSpanUnlessTheContentIsCaptured(): void
+    {
+        $error = new \RuntimeException('SQLSTATE: bound value token-123');
+        (new GenAiSpans($this->provider))->endTool((new GenAiSpans($this->provider))->startTool('t', 'c'), null, $error);
+        $captured = new GenAiSpans($this->provider, new ContentRecorder(ContentRecorder::CAPTURE_ALWAYS));
+        $captured->endTool($captured->startTool('t', 'c'), null, $error);
+
+        $this->assertSame('', $this->spans[0]->getStatus()->getDescription());
+        $this->assertSame([], $this->spans[0]->getEvents());
+        $this->assertSame('SQLSTATE: bound value token-123', $this->spans[1]->getStatus()->getDescription());
+    }
 }
