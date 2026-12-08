@@ -83,6 +83,8 @@ instrumentation:
     # The cache pools (cache.app, cache.system and the application's own): what is asked of them, as spans and as counts on the request, command or message. Off by default; needs symfony/cache. See docs/tracing/cache.md.
     cache:
       enabled: false
+      # Runtime switch, usually an environment variable (`enabled` is static): while not active the pools record nothing.
+      active: true # Example: '%env(bool:CACHE_TRACING_ACTIVE)%'
       # The pools to trace, by name (the `cache.pool` tag's name, else the service id); every pool when empty.
       pools: []
       # The shortest operation (ms) that is a span of its own, 0: every operation is one. Every operation is counted either way.

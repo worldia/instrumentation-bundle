@@ -207,4 +207,16 @@ final class TracingAdapterTest extends TestCase
 
         $this->assertSame('Error', $this->spans()['get app'][0]->getStatus()->getCode());
     }
+
+    public function testNothingIsRecordedWhileInactive(): void
+    {
+        $cache = new TracingAdapter(new ArrayAdapter(), 'app', $this->provider, new CacheTally($this->mainSpanContext, 0, true, false));
+        $main = $this->mainSpan('request');
+
+        $cache->get('k', static fn (): string => 'v');
+        $main->end();
+
+        $this->assertArrayNotHasKey('get app', $this->spans());
+        $this->assertNull($this->spans()['request'][0]->getAttributes()->get('cache.operations.count'));
+    }
 }
